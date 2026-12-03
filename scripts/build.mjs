@@ -14,6 +14,7 @@ const src = path.join(root, 'src');
 const dist = path.join(root, 'dist');
 const dev = process.argv.includes('--dev');
 const watch = process.argv.includes('--watch');
+const store = process.argv.includes('--store');
 
 const pkg = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'));
 
@@ -30,7 +31,12 @@ const cssTextLoader = {
 
 async function copyStatic() {
   await mkdir(path.join(dist, 'pages'), { recursive: true });
-  await cp(path.join(src, 'manifest.json'), path.join(dist, 'manifest.json'));
+  // Local builds get a fixed extension ID (whatever folder they are loaded from),
+  // so one chrome-extension://<id>/... redirect URL in Supabase keeps working.
+  // The store build (--store) leaves the key out; the store assigns its own ID.
+  const manifest = JSON.parse(await readFile(path.join(src, 'manifest.json'), 'utf8'));
+  if (!store) manifest.key = JSON.parse(await readFile(path.join(root, 'scripts', 'dev-extension-key.json'), 'utf8')).key;
+  await writeFile(path.join(dist, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
   for (const page of ['popup.html', 'app.html', 'auth-callback.html']) {
     await cp(path.join(src, 'pages', page), path.join(dist, 'pages', page));
   }
