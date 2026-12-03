@@ -21,7 +21,7 @@ if (/YOUR-PROJECT|YOUR-SUPABASE/.test(cloudConfig) && !process.argv.includes('--
   process.exit(1);
 }
 
-execFileSync('node', [path.join(root, 'scripts', 'build.mjs')], { stdio: 'inherit' });
+execFileSync('node', [path.join(root, 'scripts', 'build.mjs'), '--store'], { stdio: 'inherit' });
 mkdirSync(path.dirname(out), { recursive: true });
 if (existsSync(out)) rmSync(out);
 
