@@ -23,3 +23,4 @@ MEMORY.md
 
 # Supabase CLI local link state
 supabase/.temp/
+test-results-store/
