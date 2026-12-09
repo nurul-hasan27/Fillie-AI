@@ -106,7 +106,6 @@ If something goes wrong: the migrations only add tables, columns and functions, 
    * **Permission justifications** (one short line each):
      * `storage`: keeps the profile, resumes, settings and cached results on the device.
      * `activeTab`: reads and fills the form on the page when the user presses the button or Alt+Shift+F.
-     * `identity`: opens the sign-in window for Google, GitHub and Apple login.
      * `alarms`: wakes the extension every 15 minutes to check upcoming interviews.
      * `notifications`: shows the interview reminders.
      * Host permissions (`http://*/*`, `https://*/*`): job forms can be on any website, and Fillie only reads and fills the page the user runs it on.

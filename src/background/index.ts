@@ -17,7 +17,7 @@ import { rankResumes } from '../core/resume-select';
 import { CloudClient, CloudError } from '../core/cloud/client';
 import { AccessService } from '../core/cloud/access';
 import { ApplicationStore } from '../core/cloud/applications';
-import { BackupService } from '../core/cloud/backup';
+import { BackupService, hasProfileData } from '../core/cloud/backup';
 import { CLOUD, isCloudConfigured } from '../core/cloud/config';
 import { readOffers, readQuote } from '../core/cloud/money';
 import { savedAnswerId } from '../core/cloud/saved-answers';
@@ -390,7 +390,13 @@ function mergeNotes(existing: string | undefined, facts: Array<{ key: string; va
   return [...lines].slice(-12).join('\n');
 }
 
+let lastRestoreTry = 0;
 async function handleStatus(): Promise<StatusResponse> {
+  // Signed in but nothing here (new device, reinstall): bring the saved profile back first.
+  if (!hasProfileData(await storage.getProfile()) && Date.now() - lastRestoreTry > 30_000) {
+    lastRestoreTry = Date.now();
+    await backups.restoreIfEmpty().catch(() => false);
+  }
   const settings = await getSettings();
   const profile = await storage.getProfile();
   const memory = await storage.getMemory();
@@ -839,18 +845,27 @@ async function handleQuality(filled: number, edited: number, device: DeviceSigna
   return { ok: true };
 }
 
+const BACKUP_PENDING_KEY = 'fillie:backup-pending';
+const BACKUP_ALARM = 'fillie-backup';
+
+async function runPendingBackup(): Promise<void> {
+  if (!(await storage.read<number>(BACKUP_PENDING_KEY))) return;
+  const result = await backups.upload().catch(() => ({ ok: false as const, reason: 'failed' }));
+  // Keep trying (next alarm) only when it failed for a reason that can pass, e.g. offline.
+  if (result.ok || /not signed in|nothing to back up|too large/i.test(result.reason ?? '')) await storage.put(BACKUP_PENDING_KEY, 0);
+  if (result.ok) await storage.put(BACKUP_AT_KEY, Date.now());
+}
+
 let backupTimer: ReturnType<typeof setTimeout> | null = null;
-/** Debounced upload after the user's data changes. Only runs when signed in. */
+/**
+ * Uploads soon after the user's data changes. A worker can be stopped before a
+ * timer fires, so the change is also written down and an alarm finishes the job.
+ */
 function scheduleBackup(): void {
+  void storage.put(BACKUP_PENDING_KEY, Date.now()).catch(() => undefined);
+  chromeApi?.alarms?.create(BACKUP_ALARM, { delayInMinutes: 0.5 });
   if (backupTimer) clearTimeout(backupTimer);
-  backupTimer = setTimeout(() => {
-    void backups
-      .upload()
-      .then(async (r) => {
-        if (r.ok) await storage.put(BACKUP_AT_KEY, Date.now());
-      })
-      .catch(() => undefined);
-  }, 20_000);
+  backupTimer = setTimeout(() => void runPendingBackup(), 3_000);
 }
 
 async function dispatch(message: BackgroundMessage, sender?: chrome.runtime.MessageSender): Promise<unknown> {
@@ -1006,7 +1021,11 @@ if (runtime?.onMessage) {
 chromeApi?.storage?.onChanged?.addListener((changes, area) => {
   if (area !== 'local') return;
   const watched = [STORAGE_KEYS.profile, STORAGE_KEYS.memory, 'fillie:resumes'];
-  if (watched.some((key) => key in changes)) scheduleBackup();
+  if (watched.some((key) => key in changes)) {
+    scheduleBackup();
+    // The popup shows profile progress, so a change here makes its cached view stale.
+    void storage.put(POPUP_DIRTY_KEY, Date.now()).catch(() => undefined);
+  }
 });
 
 /**
@@ -1032,6 +1051,7 @@ function scheduleReminders(): void {
 scheduleReminders();
 chromeApi?.alarms?.onAlarm?.addListener((alarm) => {
   if (alarm.name === REMINDER_ALARM) void runReminders();
+  if (alarm.name === BACKUP_ALARM) void runPendingBackup();
 });
 chromeApi?.notifications?.onClicked?.addListener((id) => {
   if (!id.startsWith(NOTIFICATION_PREFIX)) return;
