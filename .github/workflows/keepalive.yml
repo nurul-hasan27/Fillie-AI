@@ -1,6 +1,7 @@
 # Supabase pauses free projects after about a week with no activity. This pings
 # the API twice a week so the project (and the data in it) stays up. Free.
-# Add two repository secrets: SUPABASE_URL and SUPABASE_ANON_KEY.
+# Add two repository secrets: SUPABASE_URL and SUPABASE_ANON_KEY, and apply
+# migration 0010_keepalive.sql (the anon key cannot read tables).
 name: keepalive
 on:
   schedule:
@@ -11,6 +12,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - run: |
-          curl -fsS "${{ secrets.SUPABASE_URL }}/rest/v1/entitlements?select=user_id&limit=1" \
+          curl -fsS -X POST "${{ secrets.SUPABASE_URL }}/rest/v1/rpc/keepalive" \
             -H "apikey: ${{ secrets.SUPABASE_ANON_KEY }}" \
-            -H "Authorization: Bearer ${{ secrets.SUPABASE_ANON_KEY }}" > /dev/null
+            -H "Authorization: Bearer ${{ secrets.SUPABASE_ANON_KEY }}" \
+            -H "Content-Type: application/json" -d '{}' > /dev/null

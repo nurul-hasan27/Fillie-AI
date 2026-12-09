@@ -6,7 +6,7 @@ Do the parts in this order. Everything in Part 1 only *adds* to your database, s
 
 You need the Supabase CLI logged in (`supabase login`) and linked to the project (`supabase link --project-ref erhrkrcbcugckaczavsm`).
 
-### 1. Apply the database migrations (0005 to 0009)
+### 1. Apply the database migrations (0005 to 0010)
 
 Run from the `Fillie` folder, one at a time and in this order. Each is one transaction: if it fails, nothing from that file is kept.
 
@@ -16,7 +16,10 @@ supabase db query --linked -f supabase/migrations/0006_influencer_api.sql
 supabase db query --linked -f supabase/migrations/0007_influencer_admin.sql
 supabase db query --linked -f supabase/migrations/0008_public_offers.sql
 supabase db query --linked -f supabase/migrations/0009_saved_answers.sql
+supabase db query --linked -f supabase/migrations/0010_keepalive.sql
 ```
+
+`0010` adds a tiny public `keepalive()` function. The GitHub `keepalive` workflow calls it twice a week so Supabase does not pause the project. (Without it the workflow fails with HTTP 401 and GitHub emails you.) The repository also needs the secrets `SUPABASE_URL` and `SUPABASE_ANON_KEY`.
 
 `0009` adds the column that holds hearted answers ("Interview prep"). The extension writes it on every application save, so **apply it before the extension update goes out**, or saving applications fails until it is there.
 
