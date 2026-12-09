@@ -1,0 +1,80 @@
+#!/usr/bin/env node
+/**
+ * Turns the raw pictures captured from the real extension (release/store/raw,
+ * made by `npx playwright test -c playwright.store.config.ts`) into the Chrome
+ * Web Store images: five 1280x800 screenshots, the 440x280 small tile and the
+ * 1400x560 marquee. Output is JPEG (opaque, 24-bit), as the store asks.
+ */
+import { chromium } from '@playwright/test';
+import { mkdirSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+
+const raw = path.resolve('release/store/raw');
+const out = path.resolve('release/store');
+mkdirSync(out, { recursive: true });
+const img = (name) => `data:image/png;base64,${readFileSync(path.join(raw, `${name}.png`)).toString('base64')}`;
+const logo = `data:image/png;base64,${readFileSync('src/assets/logo.png').toString('base64')}`;
+
+const SERIF = `'Iowan Old Style','Palatino Linotype',Palatino,'Book Antiqua',Georgia,serif`;
+const base = `
+  *{box-sizing:border-box;margin:0}
+  body{background:#f6f5f4;font-family:-apple-system,BlinkMacSystemFont,'Inter','Segoe UI',sans-serif;color:#191918;overflow:hidden;position:relative}
+  .blob{position:absolute;border-radius:50%;filter:blur(2px)}
+  h1{font-family:${SERIF};font-weight:500;letter-spacing:-.02em;line-height:1.04}
+  .eyebrow{display:inline-flex;align-items:center;gap:8px;font-size:15px;font-weight:600;color:#0075de;background:#e6f0fb;border-radius:999px;padding:7px 14px}
+  .eyebrow i{width:8px;height:8px;border-radius:50%;background:#0075de}
+  .frame{position:absolute;background:#fff;border:1px solid rgba(25,25,24,.1);border-radius:18px;overflow:hidden;box-shadow:0 2px 4px rgba(25,25,24,.04),0 18px 40px rgba(25,25,24,.10),0 48px 90px rgba(25,25,24,.12)}
+  .frame img{display:block;width:100%}
+  .pill{position:absolute;background:#fff;border:1px solid rgba(25,25,24,.1);border-radius:999px;padding:10px 18px;font-weight:600;font-size:17px;box-shadow:0 10px 24px rgba(25,25,24,.12);display:flex;align-items:center;gap:8px}
+`;
+
+/** A frame showing only part (x,y,w,h in page pixels) of a raw picture, scaled by k. */
+const crop = (name, [x, y, w, h], k, pos) => `<div class="frame" style="${pos};width:${w * k}px;height:${h * k}px;background:url(${img(name)}) no-repeat;background-size:${1280 * k}px auto;background-position:${-x * k}px ${-y * k}px"></div>`;
+
+const shot = ({ eyebrow, title, sub, image, frame, accent, pill, extra }) => `<!doctype html><meta charset="utf-8"><style>${base}
+  .copy{position:absolute;left:72px;top:64px;width:640px}
+  h1{font-size:62px;margin:20px 0 16px}
+  p{font-size:23px;line-height:1.4;color:#5d5b54;max-width:560px}
+</style><body style="width:1280px;height:800px">
+  <div class="blob" style="width:520px;height:520px;right:-140px;top:-170px;background:${accent[0]};opacity:.55"></div>
+  <div class="blob" style="width:380px;height:380px;left:-120px;bottom:-150px;background:${accent[1]};opacity:.5"></div>
+  <div class="copy"><span class="eyebrow"><i></i>${eyebrow}</span><h1>${title}</h1><p>${sub}</p></div>
+  ${frame.startsWith('crop:') ? '' : `<div class="frame" style="${frame}"><img src="${img(image)}"></div>`}
+  ${extra ?? ''}
+  ${pill ? `<div class="pill" style="${pill.style}">${pill.html}</div>` : ''}
+</body>`;
+
+const shots = [
+  { file: '1-fill', eyebrow: 'One click', title: 'Fill the whole<br>form in a second.', sub: 'Fillie answers from your profile. You read it, then you press submit. It never does that for you.', image: 'fill', frame: 'crop:', extra: crop('fill', [262, 30, 600, 600], 0.95, 'left:72px;top:360px') + crop('fill', [885, 185, 395, 600], 1.12, 'left:700px;top:250px'), accent: ['#ffe3a3', '#cfe5fb'], pill: { style: 'left:520px;top:330px', html: '<span style="color:#1a8b4d">●</span> 14 answers filled' } },
+  { file: '2-heart', eyebrow: 'Interview prep', title: 'Love an answer?<br>Heart it.', sub: 'Tap the heart on any question and Fillie keeps it with that application, ready to read before the call.', image: 'heart', frame: 'crop:', extra: crop('heart', [262, 30, 600, 600], 0.95, 'left:72px;top:360px') + crop('heart', [885, 185, 395, 600], 1.12, 'left:700px;top:250px'), accent: ['#ffd1c7', '#ffe3a3'], pill: { style: 'left:500px;top:330px', html: '<span style="color:#f5492c">♥</span> Saved for your interview' } },
+  { file: '3-database', eyebrow: 'Track everything', title: 'Every application,<br>one calm place.', sub: 'Status, rating, notes and pay are filled in for you. Fillie reminds you before each interview.', image: 'database', frame: 'left:340px;top:318px;width:1000px;', accent: ['#cfe5fb', '#d9f0e1'], pill: { style: 'left:96px;top:520px', html: '🔔 Interview in 2 days' } },
+  { file: '4-prep', eyebrow: 'Interview prep', title: 'Walk in with<br>your answers ready.', sub: 'Open Interview prep on any application and read the exact answers you saved, one tap at a time.', image: 'prep', frame: 'left:360px;top:318px;width:1000px;', accent: ['#ffd1c7', '#cfe5fb'], pill: { style: 'left:96px;top:520px', html: '<span style="color:#f5492c">♥</span> 4 saved answers' } },
+  { file: '5-profile', eyebrow: 'Set up once', title: 'Tell Fillie about<br>you once.', sub: 'Your details are saved once and follow you when you sign in on a new computer.', image: 'profile', frame: 'left:360px;top:318px;width:1000px;', accent: ['#d9f0e1', '#ffe3a3'], pill: { style: 'left:96px;top:520px', html: '🔒 Private by design' } },
+];
+
+const tile = (w, h, big) => `<!doctype html><meta charset="utf-8"><style>${base}
+  .wrap{position:absolute;inset:0;display:flex;align-items:center;gap:${big ? 56 : 18}px;padding:0 ${big ? 90 : 26}px}
+  .mark{width:${big ? 170 : 74}px;height:${big ? 170 : 74}px;border-radius:${big ? 40 : 18}px;background:#fff;border:1px solid rgba(25,25,24,.1);box-shadow:0 12px 30px rgba(25,25,24,.14);display:grid;place-items:center;flex:none}
+  .mark img{width:78%}
+  h1{font-size:${big ? 76 : 33}px;margin-bottom:${big ? 14 : 7}px}
+  p{font-size:${big ? 28 : 14.5}px;line-height:1.35;color:#5d5b54}
+  .heart{color:#f5492c}
+</style><body style="width:${w}px;height:${h}px">
+  <div class="blob" style="width:${big ? 480 : 200}px;height:${big ? 480 : 200}px;right:${big ? -100 : -60}px;top:${big ? -160 : -70}px;background:#ffe3a3;opacity:.6"></div>
+  <div class="blob" style="width:${big ? 360 : 150}px;height:${big ? 360 : 150}px;right:${big ? 200 : 60}px;bottom:${big ? -190 : -80}px;background:#ffd1c7;opacity:.55"></div>
+  <div class="wrap"><div class="mark"><img src="${logo}"></div><div><h1>Fillie</h1><p>${big ? 'Fills job forms from your profile.<br>Tracks every application. <span class="heart">♥</span> Interview prep.' : 'Fills job forms for you.<br>You press submit.'}</p></div></div>
+</body>`;
+
+const browser = await chromium.launch();
+const render = async (html, w, h, file) => {
+  const page = await browser.newPage({ viewport: { width: w, height: h } });
+  await page.setContent(html, { waitUntil: 'load' });
+  await page.waitForTimeout(150);
+  await page.screenshot({ path: path.join(out, file), type: 'jpeg', quality: 95 });
+  await page.close();
+  console.log('wrote', file);
+};
+for (const s of shots) await render(shot(s), 1280, 800, `${s.file}.jpg`);
+await render(tile(440, 280, false), 440, 280, 'small-tile-440x280.jpg');
+await render(tile(1400, 560, true), 1400, 560, 'marquee-1400x560.jpg');
+await browser.close();

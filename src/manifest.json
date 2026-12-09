@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Fillie — Personal AI Form Assistant",
   "short_name": "Fillie",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Fillie understands online forms, answers them from your profile and learned answers, and never submits anything without you.",
   "minimum_chrome_version": "116",
   "icons": {
@@ -37,7 +37,7 @@
     "page": "pages/app.html",
     "open_in_tab": true
   },
-  "permissions": ["storage", "activeTab", "identity", "alarms", "notifications"],
+  "permissions": ["storage", "activeTab", "alarms", "notifications"],
   "host_permissions": [
     "http://*/*",
     "https://*/*",
