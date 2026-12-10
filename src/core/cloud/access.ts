@@ -7,6 +7,7 @@ import { weekStart } from './week';
 const CACHE_KEY = 'fillie:entitlement';
 const LOCAL_TRIAL_KEY = 'fillie:trial-local';
 const RECENT_KEY = 'fillie:recent-runs';
+export const OFFLINE_TRIAL_KEY = 'fillie:offline-trial';
 
 /** A paid licence keeps working offline for this long after the last check. */
 const PAID_OFFLINE_GRACE_MS = 14 * 24 * 60 * 60 * 1000;
@@ -119,6 +120,8 @@ export class AccessService {
 
   private async trial(action: 'check' | 'consume', device: DeviceSignals): Promise<TrialReply> {
     const limit = this.config.freeFillsPerWeek;
+    // Tests set this flag so they count on their own and never touch the real weekly counters.
+    if (await this.storage.read<boolean>(OFFLINE_TRIAL_KEY)) return this.localTrial(action, limit);
     try {
       const reply = await this.client.json<TrialReply>(
         '/functions/v1/trial',

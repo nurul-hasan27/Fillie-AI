@@ -240,6 +240,8 @@ export const test = base.extend<{ fillie: Fixtures }>({
       });
     };
 
+    // Count free fillings locally, so the suite never touches the real weekly counters in the cloud.
+    await control.evaluate(() => chrome.storage.local.set({ 'fillie:offline-trial': true }));
     await seedProfile();
 
     await use({ context, extensionId, serviceWorker, control, open, seedProfile, setAi, sendToWorker, close: () => context.close() });

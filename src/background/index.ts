@@ -775,6 +775,7 @@ async function handleQuality(filled: number, edited: number, device: DeviceSigna
   const safeFilled = Math.min(Math.max(Math.trunc(filled) || 0, 0), 500);
   const safeEdited = Math.min(Math.max(Math.trunc(edited) || 0, 0), safeFilled);
   if (!safeFilled || !isCloudConfigured()) return { ok: true };
+  if (await storage.read<boolean>('fillie:offline-trial')) return { ok: true }; // tests send no statistics
   try {
     const session = await cloud.getSession();
     if (session) {
