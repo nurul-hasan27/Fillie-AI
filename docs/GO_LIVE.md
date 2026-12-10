@@ -42,7 +42,11 @@ The first lists the programme settings, the second returns `2`.
 supabase functions deploy create-checkout
 supabase functions deploy confirm-payment
 supabase functions deploy razorpay-webhook --no-verify-jwt
+supabase secrets set TRIAL_SALT="$(openssl rand -hex 24)"
+supabase functions deploy trial
 ```
+
+`trial` counts the 3 free fillings a week on the server. Without it the extension still works, but the count lives only on the user's computer and resets if they clear the extension's data.
 
 Optional, for automatic Sign in with Apple renewal: set its secrets and deploy `rotate-apple-secret` as described in `docs/APPLE_SIGN_IN.md`.
 

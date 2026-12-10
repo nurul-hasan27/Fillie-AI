@@ -24,7 +24,7 @@ import { savedAnswerId } from '../core/cloud/saved-answers';
 import { checkReminders, NOTIFICATION_PREFIX, REMINDER_ALARM, REMINDERS_KEY, REMINDERS_SENT_KEY, type SentMap } from './reminders';
 import type { DeviceSignals, OAuthProvider } from '../core/cloud/types';
 import { extractDetails } from '../core/engine/intel';
-import { createAuthWindow, type WindowsApi } from './popup-window';
+import { createAuthFlow } from './auth-flow';
 import { createProvider } from '../core/ai/factory';
 import { buildProviderChain, FailoverProvider } from '../core/ai/chain';
 import { getPreset } from '../core/ai/presets';
@@ -556,75 +556,22 @@ async function handleSignIn(message: Extract<BackgroundMessage, { type: 'fillie:
 
 /* ---- Sign-in popup ---------------------------------------------------- */
 
-const AUTH_TIMEOUT_MS = 5 * 60 * 1000;
+const authFlow = createAuthFlow(() => (globalThis as { chrome?: typeof chrome }).chrome as never, (message) => new CloudError(message));
 
-interface PendingAuth {
-  windowId: number;
-  resolve(url: string): void;
-  reject(error: Error): void;
-}
-let pendingAuth: PendingAuth | null = null;
-
-/**
- * Opens the provider's sign-in page in a small window centred over the browser
- * (not a tab) and resolves with the address it ends on. The provider redirects
- * to the extension's own auth-callback page, which reports back here and lets us
- * close the window. Closing the window cancels the sign-in.
- */
-async function openAuthPopup(url: string): Promise<string> {
-  const api = (globalThis as { chrome?: typeof chrome }).chrome;
-  if (!api?.windows) throw new CloudError('Sign-in is not available here.');
-  pendingAuth?.reject(new CloudError('Sign-in was cancelled.'));
-
-  const windowId = await createAuthWindow(api.windows as unknown as WindowsApi, url);
-
-  return new Promise<string>((resolve, reject) => {
-    const finish = () => {
-      clearTimeout(timer);
-      api.windows.onRemoved.removeListener(onRemoved);
-      if (pendingAuth?.windowId === windowId) pendingAuth = null;
-    };
-    const onRemoved = (id: number) => {
-      if (id !== windowId) return;
-      finish();
-      reject(new CloudError('Sign-in was cancelled.'));
-    };
-    const timer = setTimeout(() => {
-      finish();
-      void api.windows.remove(windowId).catch(() => undefined);
-      reject(new CloudError('Sign-in timed out. Please try again.'));
-    }, AUTH_TIMEOUT_MS);
-    api.windows.onRemoved.addListener(onRemoved);
-    pendingAuth = {
-      windowId,
-      resolve: (redirected) => {
-        finish();
-        void api.windows.remove(windowId).catch(() => undefined);
-        resolve(redirected);
-      },
-      reject: (error) => {
-        finish();
-        void api.windows.remove(windowId).catch(() => undefined);
-        reject(error);
-      },
-    };
-  });
-}
 
 /** Called by the extension's own auth-callback page. Anything else is ignored. */
 function handleAuthCallback(url: string, sender: { id?: string; url?: string }): { ok: boolean } {
   const api = (globalThis as { chrome?: typeof chrome }).chrome;
   const callback = api?.runtime.getURL('pages/auth-callback.html') ?? '';
   if (sender.id !== api?.runtime.id || !sender.url?.startsWith(callback) || !url.startsWith(callback)) return { ok: false };
-  pendingAuth?.resolve(url);
-  return { ok: Boolean(pendingAuth) };
+  return { ok: authFlow.resolve(url) };
 }
 
 async function handleOAuth(provider: OAuthProvider) {
   const api = (globalThis as { chrome?: typeof chrome }).chrome;
   const callbackUrl = api?.runtime.getURL('pages/auth-callback.html') ?? '';
   try {
-    const redirected = await openAuthPopup(cloud.oauthUrl(provider, callbackUrl));
+    const redirected = await authFlow.open(cloud.oauthUrl(provider, callbackUrl));
     await cloud.completeOAuth(redirected, provider);
     await afterSignIn();
     return { ok: true };
@@ -921,7 +868,7 @@ async function dispatch(message: BackgroundMessage, sender?: chrome.runtime.Mess
     case 'fillie:auth-popup':
       // Test/diagnostic entry point: only our own pages (not content scripts) and only trusted hosts.
       if (!sender?.url?.startsWith(`chrome-extension://${sender.id}/`) || !/^(https:\/\/[^/]+\.supabase\.co\/|http:\/\/127\.0\.0\.1[:/])/.test(message.url)) return { ok: false };
-      return openAuthPopup(message.url).then((url) => ({ ok: true, url }), (e: Error) => ({ ok: false, error: e.message }));
+      return authFlow.open(message.url).then((url) => ({ ok: true, url }), (e: Error) => ({ ok: false, error: e.message }));
     case 'fillie:auth-callback':
       return handleAuthCallback(message.url, { id: sender?.id, url: sender?.url });
     case 'fillie:sign-out':
