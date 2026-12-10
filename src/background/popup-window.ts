@@ -40,3 +40,24 @@ export async function createAuthWindow(api: WindowsApi, url: string): Promise<nu
   }
   throw lastError instanceof Error ? lastError : new Error('The browser did not open the sign-in window.');
 }
+
+/** Addresses Supabase may send the browser to when the extension's own callback is not on its allowed list. */
+const SITE_HOSTS = new Set(['www.fillie.app', 'fillie.app', 'fillie-website.vercel.app']);
+
+/**
+ * True when a page in the sign-in window carries the finished sign-in: the tokens
+ * (or the provider's error) in the address after the #, on Fillie's own site.
+ * Supabase falls back to the site address when the extension's address is missing
+ * from its Redirect URLs; reading it here keeps sign-in working either way.
+ */
+export function isSiteSignInRedirect(url: string | undefined): boolean {
+  if (!url) return false;
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== 'https:' || !SITE_HOSTS.has(parsed.hostname)) return false;
+    const fragment = new URLSearchParams(parsed.hash.replace(/^#/, ''));
+    return fragment.has('access_token') || fragment.has('error_description');
+  } catch {
+    return false;
+  }
+}

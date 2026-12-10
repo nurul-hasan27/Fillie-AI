@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { centreOver, createAuthWindow, type WindowsApi } from '../../src/background/popup-window';
+import { centreOver, createAuthWindow, isSiteSignInRedirect, type WindowsApi } from '../../src/background/popup-window';
 
 const api = (create: WindowsApi['create'], parent = { left: 100, top: 50, width: 1400, height: 900 }): WindowsApi => ({
   getLastFocused: async () => parent,
@@ -41,5 +41,21 @@ describe('sign-in window', () => {
       throw new Error('windows are disabled');
     };
     await expect(createAuthWindow(api(create), 'https://x')).rejects.toThrow('windows are disabled');
+  });
+});
+
+describe('sign-in that lands on the website', () => {
+  const tokens = '#access_token=a&refresh_token=b&expires_in=3600&token_type=bearer';
+  it('is recognised on Fillie\'s own site, with tokens or an error', () => {
+    expect(isSiteSignInRedirect(`https://www.fillie.app/${tokens}`)).toBe(true);
+    expect(isSiteSignInRedirect(`https://fillie.app/${tokens}`)).toBe(true);
+    expect(isSiteSignInRedirect('https://www.fillie.app/#error_description=denied')).toBe(true);
+  });
+  it('is ignored anywhere else or without tokens', () => {
+    expect(isSiteSignInRedirect(`https://evil.example/${tokens}`)).toBe(false);
+    expect(isSiteSignInRedirect(`http://www.fillie.app/${tokens}`)).toBe(false);
+    expect(isSiteSignInRedirect('https://www.fillie.app/')).toBe(false);
+    expect(isSiteSignInRedirect(undefined)).toBe(false);
+    expect(isSiteSignInRedirect('not a url')).toBe(false);
   });
 });
