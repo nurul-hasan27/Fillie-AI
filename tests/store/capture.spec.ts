@@ -15,7 +15,7 @@ const apps: Application[] = [
     { id: 'q2', question: 'Describe a project you are proud of.', answer: 'Trailhead: an offline campus wayfinding app used by 4,200 students. I led four people and wrote the routing engine.', savedAt: 2 },
     { id: 'q3', question: 'What is your notice period?', answer: '30 days.', savedAt: 3 },
   ], updatedAt: 5 },
-  { id: 's2', company: 'Lumen Health', role: 'Full-stack Developer', status: 'applied', interviewAt: null, offerLpa: null, appliedAt: day(-3).slice(0, 10), notes: ['Remote friendly', 'Series B'], rating: 5, ratingSource: 'ai', url: 'https://lumen.example/careers', host: 'lumen.example', resumeName: 'Full-stack resume', offeredCtc: '20-28 LPA', savedAnswers: [
+  { id: 's2', company: 'Lumen Health', role: 'Full-stack Developer', status: 'interview', interviewAt: day(5).slice(0, 16), offerLpa: null, appliedAt: day(-3).slice(0, 10), notes: ['Remote friendly', 'Series B'], rating: 5, ratingSource: 'ai', url: 'https://lumen.example/careers', host: 'lumen.example', resumeName: 'Full-stack resume', offeredCtc: '20-28 LPA', savedAnswers: [
     { id: 'q4', question: 'Tell us about a time you worked with a difficult teammate.', answer: 'I paired on the problem first, then wrote our decisions down so we stopped re-arguing them.', savedAt: 1 },
   ], updatedAt: 4 },
   { id: 's3', company: 'Orbit Labs', role: 'Platform Engineer', status: 'offer', interviewAt: null, offerLpa: 26, appliedAt: day(-20).slice(0, 10), notes: ['Equity included', '4 day week'], rating: 5, ratingSource: 'user', url: 'https://orbit.example/jobs', host: 'orbit.example', resumeName: 'Backend resume', offeredCtc: '24-30 LPA', savedAnswers: [], updatedAt: 3 },
@@ -64,13 +64,35 @@ test('capture', async ({ fillie }) => {
   const profile = await openApp(fillie, '#/profile/personal');
   await profile.screenshot({ path: shot('profile') });
 
-  // 5. The popup.
-  const popup = await fillie.context.newPage();
-  await popup.setViewportSize({ width: 380, height: 560 });
-  await popup.goto(`chrome-extension://${fillie.extensionId}/pages/popup.html`);
-  await popup.waitForSelector('.pop-total', { timeout: 20_000 });
-  await popup.waitForTimeout(900);
-  await popup.screenshot({ path: shot('popup') });
+  // 5. The popup, light and dark, as it looks on a job form for a paying user.
+  const target = await fillie.control.evaluate(async () => (await chrome.tabs.query({})).find((t) => t.url?.includes('/basic.html'))?.id);
+  for (const theme of ['light', 'dark'] as const) {
+    await fillie.control.evaluate((t) => chrome.storage.local.set({ 'fillie:theme': t }).then(() => chrome.storage.local.remove('fillie:popup-cache')), theme);
+    const popup = await fillie.context.newPage();
+    // Tell the popup that the job form is the tab in front, as it is when opened from the toolbar.
+    await popup.addInitScript((id) => {
+      chrome.tabs.query = (async () => [{ id, url: 'https://careers.northwind.com/apply', active: true }]) as unknown as typeof chrome.tabs.query;
+    }, target);
+    await popup.setViewportSize({ width: 380, height: 700 });
+    await popup.goto(`chrome-extension://${fillie.extensionId}/pages/popup.html`);
+    await popup.waitForSelector('.pop-total b', { timeout: 20_000 });
+    await popup.waitForTimeout(900);
+    await popup.evaluate(async () => {
+      const cache = (await chrome.storage.local.get('fillie:popup-cache'))['fillie:popup-cache'];
+      cache.status.access = { allowed: true, plan: 'paid', remaining: 3, limit: 3, signedIn: true, email: 'ada@example.com' };
+      cache.summary.localOnly = false;
+      cache.at = Date.now();
+      await chrome.storage.local.set({ 'fillie:popup-cache': cache, 'fillie:popup-dirty': 0 });
+    });
+    await popup.reload();
+    await popup.waitForSelector('.pop-cta:not([disabled])', { timeout: 15_000 });
+    await popup.waitForTimeout(900);
+    const height = await popup.evaluate(() => Math.ceil(document.querySelector('.popup')!.getBoundingClientRect().height));
+    await popup.setViewportSize({ width: 380, height });
+    await popup.screenshot({ path: shot(`popup-${theme}`) });
+    await popup.close();
+  }
+  await fillie.control.evaluate(() => chrome.storage.local.set({ 'fillie:theme': 'light' }));
 
   // 6. The welcome tour.
   const tour = await fillie.context.newPage();

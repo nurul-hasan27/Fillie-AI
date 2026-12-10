@@ -184,7 +184,7 @@ function render(state: {
         <div class="pop-hero-top">
           <div class="pop-total">
             ${summary
-              ? html`<b>${summary.total}</b>`
+              ? html`<b data-len="${countLength(summary.total)}" title="${String(summary.total)}">${shortCount(summary.total)}</b>`
               : html`<b class="skeleton" aria-hidden="true">00</b>`}
             <span>${summary?.total === 1 ? 'form filled' : 'forms filled'}</span>
           </div>
@@ -195,8 +195,8 @@ function render(state: {
         <div class="pop-pipeline" role="list">
           ${pipeline.map(
             ([key, label], index) => html`
-              <button class="pop-chip pop-chip-${key}" style="--j:${index}" data-action="open-database" type="button" role="listitem">
-                <b>${summary ? counts[key] : '–'}</b><span>${label}</span>
+              <button class="pop-chip pop-chip-${key}" style="--j:${index}" data-action="open-database" type="button" role="listitem" title="${summary ? `${counts[key]} ${label}` : label}">
+                <b data-len="${summary ? countLength(counts[key]) : '1'}">${summary ? shortCount(counts[key]) : '–'}</b><span>${label}</span>
               </button>
             `,
           )}
@@ -242,6 +242,16 @@ function render(state: {
       </footer>
     </div>
   `;
+}
+
+/** Counts up to 9999 are shown as they are; bigger ones shortened (12K, 1.2M) so the tiles never grow. */
+export function shortCount(value: number): string {
+  if (value < 10_000) return String(value);
+  return new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: value < 100_000 ? 1 : 0 }).format(value);
+}
+/** How many characters the shown number has, for sizing its type. */
+function countLength(value: number): string {
+  return String(shortCount(value).length);
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];

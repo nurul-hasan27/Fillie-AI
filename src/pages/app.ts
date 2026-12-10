@@ -1935,7 +1935,7 @@ async function runAuth(busy: string, call: () => Promise<unknown>): Promise<void
     const result = (await call()) as { ok: boolean; error?: string; confirm?: boolean };
     if (!result.ok) state.account.message = { tone: 'danger', text: result.error ?? 'Sign-in failed.' };
     else if (result.confirm) state.account.message = { tone: 'info', text: 'Check your email and confirm your address, then sign in.' };
-    else toast('Signed in');
+    else return reloadAfterSignIn();
   } catch (error) {
     state.account.message = { tone: 'danger', text: error instanceof Error ? error.message : 'Sign-in failed.' };
   }
@@ -1955,6 +1955,29 @@ async function runAuth(busy: string, call: () => Promise<unknown>): Promise<void
 /* ------------------------------------------------------------------ */
 /* Boot                                                                */
 /* ------------------------------------------------------------------ */
+
+// A finished sign-in reloads the page, so the account, profile and applications all show at once.
+const SIGNED_IN_FLAG = 'fillie:show-signed-in';
+let reloadingAfterSignIn = false;
+function reloadAfterSignIn(): void {
+  if (reloadingAfterSignIn) return;
+  reloadingAfterSignIn = true;
+  sessionStorage.setItem(SIGNED_IN_FLAG, '1');
+  location.reload();
+}
+chrome.storage?.onChanged?.addListener((changes, area) => {
+  if (area !== 'local') return;
+  if (changes['fillie:signed-in-at']) return reloadAfterSignIn();
+  // Backstop: a new account appeared but the "finished" note never came.
+  const session = changes['fillie:session'];
+  const before = (session?.oldValue as { user?: { id?: string } } | undefined)?.user?.id;
+  const after = (session?.newValue as { user?: { id?: string } } | undefined)?.user?.id;
+  if (after && after !== before) setTimeout(reloadAfterSignIn, 8000);
+});
+if (sessionStorage.getItem(SIGNED_IN_FLAG)) {
+  sessionStorage.removeItem(SIGNED_IN_FLAG);
+  setTimeout(() => toast('Signed in'), 400);
+}
 
 // Coming back from a payment page: re-check the licence so the plan updates by itself.
 window.addEventListener('focus', () => {

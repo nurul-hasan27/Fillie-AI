@@ -35,3 +35,17 @@ test('a look-alike website address does not finish a sign-in', async ({ fillie }
   await popup.close();
   expect((await pending).ok).toBe(false);
 });
+
+test('an open Fillie page reloads by itself once a sign-in has finished', async ({ fillie }) => {
+  await fillie.control.goto(`chrome-extension://${fillie.extensionId}/pages/app.html#/account`);
+  await fillie.control.reload();
+  await fillie.control.waitForSelector('.app');
+  const mark = () => fillie.control.evaluate(() => (window as unknown as { __before?: boolean }).__before);
+  await fillie.control.evaluate(() => void ((window as unknown as { __before: boolean }).__before = true));
+  // What the background writes at the very end of every successful sign-in.
+  await fillie.control.evaluate(() => chrome.storage.local.set({ 'fillie:signed-in-at': Date.now() }));
+  await expect.poll(() => mark().catch(() => true), { timeout: 10_000 }).toBeUndefined();
+  await expect(fillie.control.locator('.app')).toBeVisible();
+  expect(fillie.control.url()).toContain('#/account'); // stays on the same page
+  await expect(fillie.control.getByText('Signed in').first()).toBeVisible();
+});

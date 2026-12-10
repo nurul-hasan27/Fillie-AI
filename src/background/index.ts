@@ -501,6 +501,7 @@ const POPUP_DIRTYING = new Set([
   'fillie:restore-now',
 ]);
 const BACKUP_AT_KEY = 'fillie:last-backup';
+const SIGNED_IN_KEY = 'fillie:signed-in-at';
 
 async function deviceSignals(hashes: DeviceHashes): Promise<DeviceSignals> {
   let install = await storage.read<string>(INSTALL_KEY);
@@ -539,6 +540,11 @@ async function afterSignIn(): Promise<void> {
   if (uploaded.ok) await storage.put(BACKUP_AT_KEY, Date.now());
 }
 
+/** Open Fillie pages reload on this, so the account's details appear without a manual refresh. */
+async function announceSignIn(): Promise<void> {
+  await storage.put(SIGNED_IN_KEY, Date.now()).catch(() => undefined);
+}
+
 async function handleSignIn(message: Extract<BackgroundMessage, { type: 'fillie:sign-in' }>) {
   try {
     if (message.mode === 'signup') {
@@ -548,6 +554,7 @@ async function handleSignIn(message: Extract<BackgroundMessage, { type: 'fillie:
       await cloud.signInWithPassword(message.email.trim(), message.password);
     }
     await afterSignIn();
+    await announceSignIn();
     return { ok: true };
   } catch (error) {
     return authError(error);
@@ -574,6 +581,7 @@ async function handleOAuth(provider: OAuthProvider) {
     const redirected = await authFlow.open(cloud.oauthUrl(provider, callbackUrl));
     await cloud.completeOAuth(redirected, provider);
     await afterSignIn();
+    await announceSignIn();
     return { ok: true };
   } catch (error) {
     const base = authError(error);
