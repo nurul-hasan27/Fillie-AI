@@ -379,7 +379,7 @@ export function privacyView(settings: AISettings, reminders = true): TemplateRes
   return html`
     ${sectionIntro('Privacy', 'What Fillie sends, and what it never sends.')}
     ${card(
-      'What leaves this browser',
+      'What goes to your AI provider',
       html`
         <div class="stack-md">
           <ul class="ff-list">
@@ -399,9 +399,29 @@ export function privacyView(settings: AISettings, reminders = true): TemplateRes
           <p class="ff-hint">
             ${settings.enabled && settings.config.provider !== 'offline'
               ? html`These requests go to <strong>${escapeHtml(provider?.label ?? settings.config.provider)}</strong> at <span class="ff-mono">${escapeHtml(settings.config.baseUrl || '—')}</span>.`
-              : 'Hosted AI is currently off, so nothing leaves this browser.'}
+              : 'Hosted AI is currently off, so nothing is sent to an AI provider.'}
           </p>
         </div>
+      `,
+    )}
+    ${card(
+      'What goes to your Fillie account',
+      html`
+        <ul class="ff-list">
+          ${[
+            'When you are signed in: a backup of your profile, resumes, saved answers and settings, so they follow you to another computer.',
+            'When you are signed in: your applications (company, role, page address, status, notes and the answers you hearted).',
+            'For the 3 free fillings a week: a random install number and a scrambled device signature, plus how many answers were filled and edited.',
+          ].map(
+            (item) => html`
+              <li class="ff-list-item">
+                <span style="color:var(--ff-text-tertiary)" data-icon="check" data-size="14"></span>
+                <span class="ff-body">${escapeHtml(item)}</span>
+              </li>
+            `,
+          )}
+        </ul>
+        <p class="ff-hint">Your AI key and attached files are never uploaded.</p>
       `,
     )}
     ${card(
@@ -411,8 +431,8 @@ export function privacyView(settings: AISettings, reminders = true): TemplateRes
           ${[
             'Passwords, one-time codes and payment details — Fillie refuses to touch these fields.',
             'CAPTCHAs and any other anti-bot control.',
-            'Your full profile in one blob — only question-relevant facts are sent.',
-            'Browsing history unrelated to a form Fillie is working on.',
+            'Your AI key. It stays on this computer.',
+            'Pages you did not run Fillie on.',
           ].map(
             (item) => html`
               <li class="ff-list-item">
