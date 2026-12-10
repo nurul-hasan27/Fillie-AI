@@ -355,15 +355,17 @@ async function openApp(path = ''): Promise<void> {
   window.close();
 }
 
-/** The theme chosen in Fillie > Appearance, or the system's when it is left on "System". */
+/** The theme chosen in Fillie > Appearance: light by default, the browser's when set to "System". */
 async function chosenTheme(): Promise<'light' | 'dark'> {
   try {
     const stored = (await chrome.storage.local.get('fillie:theme'))['fillie:theme'];
     if (stored === 'light' || stored === 'dark') return stored;
+    if (stored === 'system') return preferredTheme();
   } catch {
-    /* fall through to the system theme */
+    /* fall through to light */
   }
-  return preferredTheme();
+  // Light is the default until the user picks another theme in Appearance.
+  return 'light';
 }
 
 /** The first time the popup opens with a profile, point at the one button that matters. */

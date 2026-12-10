@@ -364,7 +364,7 @@ test.describe('popup polish', () => {
       return { client: el.clientHeight, scroll: el.scrollHeight, cta: top('.pop-cta'), page: document.documentElement.scrollHeight - document.documentElement.clientHeight };
     });
     expect(metrics.scroll).toBeGreaterThan(metrics.client); // the list scrolls...
-    expect(metrics.client).toBeLessThanOrEqual(132); // ...inside a two-row window
+    expect(metrics.client).toBeLessThanOrEqual(220); // ...inside a window of two rows and a peek of the third
     expect(metrics.page).toBeLessThanOrEqual(1); // ...and the popup itself does not
     // Scrolling the list leaves everything else where it was.
     await list.evaluate((el) => (el.scrollTop = 80));
@@ -447,24 +447,24 @@ test.describe('popup polish', () => {
     expect(m.body).toBe('hidden');
   });
 
-  test('the popup follows the Notion style: warm paper, 12px cards, no shadows, a midnight total and sticky-note counters', async ({ fillie }) => {
+  test('the popup is made of soft clay cards: a big mint total, pastel counters, raised shadows, light by default', async ({ fillie }) => {
     const popup = await openPopup(fillie);
     const style = await popup.evaluate(() => {
       const css = (selector: string) => getComputedStyle(document.querySelector(selector) as HTMLElement);
       return {
-        canvas: css('.popup').backgroundColor,
-        total: { radius: css('.pop-hero-top').borderTopLeftRadius, bg: css('.pop-hero-top').backgroundColor },
+        theme: document.documentElement.getAttribute('data-theme'),
+        page: css('.popup-body').backgroundImage,
+        total: { radius: css('.pop-hero-top').borderTopLeftRadius, bg: css('.pop-hero-top').backgroundImage },
         chip: css('.pop-chip-applied').borderTopLeftRadius,
         shadows: ['.pop-hero-top', '.pop-chip-applied', '.pop-cta'].map((s) => css(s).boxShadow),
-        cta: css('.pop-cta').backgroundColor,
       };
     });
-    expect(style.canvas).toBe('rgb(246, 245, 244)'); // #f6f5f4, the paper canvas
-    expect(style.total).toEqual({ radius: '12px', bg: 'rgb(2, 9, 58)' }); // midnight sticky note
-    expect(style.chip).toBe('12px');
-    expect(style.shadows.every((s) => s === 'none')).toBe(true);
-    // Blue is the one filled button while there is a form to fill; with no form on the page it goes flat grey.
-    expect(['rgb(0, 117, 222)', 'rgb(239, 237, 235)']).toContain(style.cta);
+    expect(style.theme).toBe('light'); // light until the user picks another theme
+    expect(style.page).toContain('rgb(248, 243, 234)'); // warm cream paper
+    expect(style.total.radius).toBe('22px');
+    expect(style.total.bg).toContain('rgb(150, 220, 194)'); // mint
+    expect(style.chip).toBe('18px');
+    expect(style.shadows.every((shadow) => shadow !== 'none')).toBe(true); // every tile is raised from the page
   });
 
   test('the popup follows the theme chosen in Appearance, and the header always fits', async ({ fillie }) => {
@@ -476,7 +476,7 @@ test.describe('popup polish', () => {
     await popup.goto(`chrome-extension://${fillie.extensionId}/pages/popup.html`);
     await popup.waitForSelector('.pop-total b', { timeout: 20_000 });
     await expect(popup.locator('html')).toHaveAttribute('data-theme', 'dark');
-    expect(await popup.locator('.popup').evaluate((el) => getComputedStyle(el).backgroundColor)).toBe('rgb(25, 25, 24)');
+    expect(await popup.locator('.popup-body').evaluate((el) => getComputedStyle(el).backgroundImage)).toContain('rgb(17, 29, 52)'); // deep navy
 
     await fillie.control.evaluate(() => chrome.storage.local.set({ 'fillie:theme': 'light' }));
     await popup.reload();
@@ -489,7 +489,11 @@ test.describe('popup polish', () => {
     await popup.reload();
     await popup.waitForSelector('.pop-total b');
     await expect(popup.locator('html')).toHaveAttribute('data-theme', 'dark');
+    // Never chosen: light, even when the browser is dark.
     await fillie.control.evaluate(() => chrome.storage.local.remove('fillie:theme'));
+    await popup.reload();
+    await popup.waitForSelector('.pop-total b');
+    await expect(popup.locator('html')).toHaveAttribute('data-theme', 'light');
 
     // The header is the logo, the name and the buttons, and the open-Fillie button stays inside the window.
     await expect(popup.locator('.pop-brand .pop-name')).toHaveText('Fillie');
@@ -502,8 +506,8 @@ test.describe('popup polish', () => {
 
   test('"Get premium" is the brightest thing in the header, and a signed-in user shows only their initial', async ({ fillie }) => {
     const popup = await openPopup(fillie);
-    const bg = await popup.locator('.pop-getpremium').evaluate((el) => getComputedStyle(el).backgroundColor);
-    expect(bg).toBe('rgb(255, 177, 16)'); // marigold
+    const bg = await popup.locator('.pop-getpremium').evaluate((el) => getComputedStyle(el).backgroundImage);
+    expect(bg).toContain('rgb(255, 177, 16)'); // marigold, the brightest colour in the header
     await expect(popup.locator('.pop-getpremium svg.pop-crown')).toBeVisible();
     // Let the popup finish saving what it learned, so it cannot overwrite the copy planted below.
     await expect.poll(() => popup.evaluate(async () => Boolean(((await chrome.storage.local.get('fillie:popup-cache'))['fillie:popup-cache'] as { summary?: unknown } | undefined)?.summary))).toBe(true);

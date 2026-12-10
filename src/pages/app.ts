@@ -217,11 +217,21 @@ function pageTitleFor(route: Route): { title: string; description: string } {
     return { title: 'Resumes', description: 'One per kind of role. Fillie asks which to use.' };
   }
   if (route.kind === 'memory') {
-    return { title: 'Memory', description: 'Answers Fillie has learned from you.' };
+    return { title: 'Learned answers', description: 'Answers Fillie has learned from you.' };
   }
   const section = SETTINGS_SECTIONS.find((entry) => entry.id === route.section) ?? SETTINGS_SECTIONS[0];
-  return { title: `Settings · ${section.label}`, description: section.description };
+  return { title: `Settings · ${SETTINGS_NAV[section.id]?.label ?? section.label}`, description: section.description };
 }
+
+/** Sidebar wording and icons for the settings pages, so no two entries look or read alike. */
+const SETTINGS_NAV: Record<string, { label: string; icon: Parameters<typeof icon>[0] }> = {
+  ai: { label: 'AI platforms', icon: 'sparkles' },
+  profile: { label: 'Profile data', icon: 'download' },
+  memory: { label: 'Memory & cache', icon: 'refresh' },
+  privacy: { label: 'Privacy', icon: 'shield' },
+  appearance: { label: 'Appearance', icon: 'sun' },
+  advanced: { label: 'Advanced', icon: 'sliders' },
+};
 
 function sidebar(): TemplateResult {
   const completion = profileCompletion(state.profile);
@@ -255,10 +265,14 @@ function sidebar(): TemplateResult {
       <nav class="side-group" aria-label="Other sections">
         <span class="ff-label side-group-label">Fillie</span>
         ${link('#/database', 'Database', 'layers', state.route.kind === 'database')}
-        ${link('#/memory', 'Memory', 'brain', state.route.kind === 'memory')}
+        ${link('#/memory', 'Learned answers', 'brain', state.route.kind === 'memory')}
         ${link('#/account', 'Account', 'user', state.route.kind === 'account')}
+      </nav>
+
+      <nav class="side-group" aria-label="Settings">
+        <span class="ff-label side-group-label">Settings</span>
         ${SETTINGS_SECTIONS.map((section) =>
-          link(`#/settings/${section.id}`, section.label, 'sliders', state.route.kind === 'settings' && state.route.section === section.id),
+          link(`#/settings/${section.id}`, SETTINGS_NAV[section.id]?.label ?? section.label, SETTINGS_NAV[section.id]?.icon ?? 'sliders', state.route.kind === 'settings' && state.route.section === section.id),
         )}
       </nav>
 
