@@ -79,15 +79,20 @@ export class CloudClient {
   private async refresh(session: CloudSession): Promise<CloudSession | null> {
     try {
       const response = await this.auth('/token?grant_type=refresh_token', { refresh_token: session.refreshToken });
+      if (!(await this.isActive(session))) return null;
       return await this.store(response, session.user.provider);
     } catch (error) {
       // A rejected refresh token means the session is gone; a network error does
       // not, so the stored session is kept for the next try.
-      if (error instanceof CloudError && error.status >= 400 && error.status < 500) {
+      if (error instanceof CloudError && error.status >= 400 && error.status < 500 && (await this.isActive(session))) {
         await this.storage.drop(SESSION_KEY);
       }
       return null;
     }
+  }
+
+  private async isActive(session: CloudSession): Promise<boolean> {
+    return (await this.storage.read<CloudSession>(SESSION_KEY))?.user.id === session.user.id;
   }
 
   private async store(response: AuthResponse, provider?: string): Promise<CloudSession> {
@@ -131,6 +136,8 @@ export class CloudClient {
 
   oauthUrl(provider: OAuthProvider, redirectTo: string): string {
     const params = new URLSearchParams({ provider, redirect_to: redirectTo });
+    // Without this Google silently reuses the account already signed in, so a second one could never be added.
+    if (provider === 'google') params.set('prompt', 'select_account');
     return `${this.config.supabaseUrl}/auth/v1/authorize?${params.toString()}`;
   }
 
@@ -157,9 +164,14 @@ export class CloudClient {
   async signOut(): Promise<void> {
     const session = await this.storage.read<CloudSession>(SESSION_KEY);
     await this.storage.drop(SESSION_KEY);
-    if (!session) return;
+    if (session) await this.revoke(session);
+  }
+
+  /** Ends this browser's session on the server. */
+  async revoke(session: CloudSession): Promise<void> {
     // Best effort: the local session is already gone.
-    await this.timed(`${this.config.supabaseUrl}/auth/v1/logout`, {
+    // `local`: only this browser's session, not the account's sessions elsewhere.
+    await this.timed(`${this.config.supabaseUrl}/auth/v1/logout?scope=local`, {
       method: 'POST',
       headers: { apikey: this.config.anonKey, Authorization: `Bearer ${session.accessToken}` },
     }).catch(() => undefined);

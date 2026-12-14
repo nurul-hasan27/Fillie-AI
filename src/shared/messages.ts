@@ -108,6 +108,8 @@ export interface DeviceHashes {
 export interface AccountStatus {
   cloudConfigured: boolean;
   access: AccessState;
+  /** Every account signed in on this browser; one is active. */
+  accounts?: Array<{ id: string; email: string; active: boolean }>;
   /** Applications saved on this device, waiting to upload. */
   pendingApplications: number;
   priceLabel: string;
@@ -125,6 +127,7 @@ export interface ApplicationsRequest {
 
 export interface StatusResponse {
   access?: AccessState;
+  accounts?: AccountStatus['accounts'];
   hasProfile: boolean;
   profileCompleteness: number;
   aiConfigured: boolean;
@@ -176,6 +179,10 @@ export type BackgroundMessage =
   | { type: 'fillie:auth-callback'; url: string }
   | { type: 'fillie:auth-popup'; url: string }
   | { type: 'fillie:sign-out' }
+  | { type: 'fillie:accounts-switch'; id: string }
+  | { type: 'fillie:accounts-remove'; id: string }
+  | { type: 'fillie:shortlist' }
+  | { type: 'fillie:shortlist-choose'; id: string; choice: '' | 'want' | 'skip' }
   | { type: 'fillie:checkout'; currency: 'INR' | 'USD'; codes?: string[] }
   | { type: 'fillie:checkout-quote'; codes: string[] }
   | { type: 'fillie:list-offers' }
@@ -191,9 +198,12 @@ export type BackgroundMessage =
   | { type: 'fillie:apps-save'; app: Application }
   | { type: 'fillie:apps-delete'; id: string }
   | { type: 'fillie:apps-summary' }
+  | { type: 'fillie:apps-resume'; id: string }
+  | { type: 'fillie:agent-token-create' }
+  | { type: 'fillie:agent-token-revoke' }
   | { type: 'fillie:answer-save'; context: ApplicationContext; resumeId?: string; question: string; answer: string; saved: boolean }
   | { type: 'fillie:answers-get'; context: ApplicationContext; resumeId?: string }
-  | { type: 'fillie:apps-track'; context: ApplicationContext; resumeId?: string; /** The page's readable text and the form's questions, for reading details such as the pay. */ formText?: string }
+  | { type: 'fillie:apps-track'; context: ApplicationContext; resumeId?: string; /** The page's readable text and the form's questions, for reading details such as the pay. */ formText?: string; /** What Fillie typed, kept with the application. */ filled?: Array<{ label: string; value: string }> }
   | { type: 'fillie:get-memory' }
   | { type: 'fillie:save-memory'; memory: LearnedAnswer[] }
   | { type: 'fillie:report-session'; url: string; stats: SessionStats; aiCalls?: number }

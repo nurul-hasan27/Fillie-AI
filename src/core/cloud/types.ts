@@ -14,9 +14,68 @@ export interface CloudSession {
 
 export type OAuthProvider = 'google' | 'github' | 'apple';
 
-export type ApplicationStatus = 'applied' | 'interview' | 'offer' | 'rejected';
+export type ApplicationStatus = 'drafted' | 'filled' | 'needs_human' | 'applied' | 'interview' | 'offer' | 'rejected' | 'ghosted' | 'withdrawn';
 
-export const APPLICATION_STATUSES: ApplicationStatus[] = ['applied', 'interview', 'offer', 'rejected'];
+export const APPLICATION_STATUSES: ApplicationStatus[] = ['drafted', 'filled', 'needs_human', 'applied', 'interview', 'offer', 'rejected', 'ghosted', 'withdrawn'];
+
+/** Prepared by the job agent but not sent yet. */
+export const UNSENT_STATUSES: ApplicationStatus[] = ['drafted', 'filled', 'needs_human'];
+
+export interface MailRecord {
+  direction: 'sent' | 'received' | 'draft';
+  to?: string;
+  from?: string;
+  subject: string;
+  body: string;
+  at: string;
+  attachment?: string;
+}
+
+/** The rest of the record: what happened, what was decided and what went out. */
+export interface ApplicationDetails {
+  location?: string;
+  applyUrl?: string;
+  submittedAt?: string;
+  resumeTrack?: string;
+  resumeText?: string;
+  fitVerdict?: string;
+  gaps?: string[];
+  emails?: MailRecord[];
+  timeline?: Array<{ at: string; text: string }>;
+  decisions?: Array<{ what: string; answer: string }>;
+  /** What was actually typed into the form. */
+  filled?: Array<{ label: string; value: string }>;
+  blanks?: string[];
+  warnings?: string[];
+  /** Skills waiting for a yes or no. */
+  pendingSkills?: string[];
+}
+
+/** One of the job agent's picks for the day. */
+export interface ShortlistItem {
+  id: string;
+  company: string;
+  title: string;
+  location: string;
+  url: string;
+  why: string;
+  score: number;
+  mode: 'fill' | 'package';
+  choice: '' | 'want' | 'skip';
+}
+
+/** What the job agent records about an application. Saving a row never touches these. */
+export interface AgentDetails {
+  source: string;
+  jdSnapshot: string;
+  coverLetter: string;
+  answers: Record<string, string>;
+  fitScore: number | null;
+  recruiterEmail: string;
+  followUpAt: string | null;
+  resumePath: string;
+  details: ApplicationDetails;
+}
 
 import type { SavedAnswer } from './saved-answers';
 
@@ -44,6 +103,8 @@ export interface Application {
   offeredCtc: string;
   /** Questions and answers the user hearted on the form, for reading again before the interview. */
   savedAnswers?: SavedAnswer[];
+  /** Present on rows the job agent wrote. */
+  agent?: AgentDetails;
   updatedAt: number;
 }
 

@@ -14,15 +14,17 @@ import {
 } from '../core/types';
 import { storage, STORAGE_KEYS } from '../core/storage';
 import { rankResumes } from '../core/resume-select';
-import { CloudClient, CloudError } from '../core/cloud/client';
+import { CloudClient, CloudError, SESSION_KEY } from '../core/cloud/client';
 import { AccessService } from '../core/cloud/access';
+import { Accounts } from '../core/cloud/accounts';
 import { ApplicationStore } from '../core/cloud/applications';
+import { createAgentToken, revokeAgentTokens } from '../core/cloud/agent-token';
 import { BackupService, hasProfileData } from '../core/cloud/backup';
 import { CLOUD, isCloudConfigured } from '../core/cloud/config';
 import { readOffers, readQuote } from '../core/cloud/money';
 import { savedAnswerId } from '../core/cloud/saved-answers';
 import { checkReminders, NOTIFICATION_PREFIX, REMINDER_ALARM, REMINDERS_KEY, REMINDERS_SENT_KEY, type SentMap } from './reminders';
-import type { DeviceSignals, OAuthProvider } from '../core/cloud/types';
+import type { CloudSession, DeviceSignals, OAuthProvider } from '../core/cloud/types';
 import { extractDetails } from '../core/engine/intel';
 import { createAuthFlow } from './auth-flow';
 import { createProvider } from '../core/ai/factory';
@@ -484,6 +486,47 @@ const cloud = new CloudClient(storage);
 const access = new AccessService(storage, cloud);
 const applications = new ApplicationStore(storage, cloud);
 const backups = new BackupService(storage, cloud);
+const accounts = new Accounts(storage);
+
+/** Account changes run one at a time: two at once could mix one person's data into another's. */
+let accountQueue: Promise<unknown> = Promise.resolve();
+function accountChange<T>(change: () => Promise<T>): Promise<T> {
+  const next = accountQueue.then(change);
+  accountQueue = next.catch(() => undefined);
+  return next;
+}
+
+/** Anything still waiting is uploaded while its own account is the active one. */
+async function settleActive(): Promise<void> {
+  if (backupTimer) clearTimeout(backupTimer);
+  await runPendingBackup().catch(() => undefined);
+}
+
+async function switchAccount(id: string): Promise<{ ok: boolean; error?: string }> {
+  await settleActive();
+  const before = await storage.read<CloudSession>(SESSION_KEY);
+  if (!(await accounts.switchTo(id))) return { ok: false, error: 'That account is not signed in here.' };
+  // An expired session that cannot be renewed is taken off the list and the previous account comes back.
+  if (!(await cloud.getSession()) && !(await storage.read(SESSION_KEY))) {
+    if (before) await accounts.switchTo(before.user.id);
+    await accounts.forget(id);
+    await announceSignIn();
+    return { ok: false, error: 'That sign-in has expired. Add the account again from the Account page.' };
+  }
+  await accounts.remember();
+  await applications.flush().catch(() => undefined);
+  await backups.restoreIfEmpty().catch(() => false);
+  await announceSignIn();
+  return { ok: true };
+}
+
+async function removeAccount(id: string): Promise<{ ok: boolean }> {
+  await settleActive();
+  const removed = await accounts.remove(id);
+  if (removed) await cloud.revoke(removed);
+  await announceSignIn();
+  return { ok: true };
+}
 
 const INSTALL_KEY = 'fillie:install-id';
 /** Bumped whenever something the popup displays may have changed (see the popup's cache). */
@@ -497,6 +540,8 @@ const POPUP_DIRTYING = new Set([
   'fillie:sign-in',
   'fillie:sign-in-oauth',
   'fillie:sign-out',
+  'fillie:accounts-switch',
+  'fillie:accounts-remove',
   'fillie:refresh-payment',
   'fillie:restore-now',
 ]);
@@ -520,6 +565,7 @@ async function handleAccountStatus(device: DeviceHashes): Promise<AccountStatus>
     priceLabel: CLOUD.priceLabel,
     priceInrLabel: CLOUD.priceInrLabel,
     shareOffers: await readShareOffers(),
+    accounts: await accounts.list(),
     lastBackupAt: await storage.read<number>(BACKUP_AT_KEY),
   };
 }
@@ -547,12 +593,15 @@ async function announceSignIn(): Promise<void> {
 
 async function handleSignIn(message: Extract<BackgroundMessage, { type: 'fillie:sign-in' }>) {
   try {
+    await settleActive();
+    const previous = await storage.read<CloudSession>(SESSION_KEY);
     if (message.mode === 'signup') {
       const session = await cloud.signUp(message.email.trim(), message.password);
       if (!session) return { ok: true, confirm: true };
     } else {
       await cloud.signInWithPassword(message.email.trim(), message.password);
     }
+    await accounts.adopt(previous);
     await afterSignIn();
     await announceSignIn();
     return { ok: true };
@@ -579,7 +628,10 @@ async function handleOAuth(provider: OAuthProvider) {
   const callbackUrl = api?.runtime.getURL('pages/auth-callback.html') ?? '';
   try {
     const redirected = await authFlow.open(cloud.oauthUrl(provider, callbackUrl));
+    await settleActive();
+    const previous = await storage.read<CloudSession>(SESSION_KEY);
     await cloud.completeOAuth(redirected, provider);
+    await accounts.adopt(previous);
     await afterSignIn();
     await announceSignIn();
     return { ok: true };
@@ -663,8 +715,8 @@ async function handleRestoreNow() {
 /** Tracking in progress, by page, so a heart clicked meanwhile waits for the application to exist. */
 const trackInFlight = new Map<string, Promise<unknown>>();
 
-async function handleTrack(context: ApplicationContext, resumeId?: string, formText = '') {
-  const run = trackNow(context, resumeId, formText);
+async function handleTrack(context: ApplicationContext, resumeId?: string, formText = '', filled: Array<{ label: string; value: string }> = []) {
+  const run = trackNow(context, resumeId, formText, filled);
   trackInFlight.set(context.url, run);
   try {
     return await run;
@@ -673,7 +725,7 @@ async function handleTrack(context: ApplicationContext, resumeId?: string, formT
   }
 }
 
-async function trackNow(context: ApplicationContext, resumeId?: string, formText = '') {
+async function trackNow(context: ApplicationContext, resumeId?: string, formText = '', filled: Array<{ label: string; value: string }> = []) {
   const resumeName = await storage.getResumeName(resumeId);
   const settings = await getSettings();
   const deps = await plannerDeps(settings);
@@ -697,6 +749,17 @@ async function trackNow(context: ApplicationContext, resumeId?: string, formText
       };
     },
   );
+  // Kept for before the interview: the posting, what was typed and which resume. Rows the agent owns are left alone.
+  await applications.capture(app.id, {
+    jdSnapshot: context.jobDescription || formText,
+    answers: Object.fromEntries(filled.map((item) => [item.label, item.value])),
+    details: {
+      location: context.location,
+      applyUrl: context.url,
+      resumeText: await storage.getResumeText(resumeId),
+      timeline: [{ at: new Date().toISOString(), text: `Form filled with Fillie on ${context.host}` }],
+    },
+  });
   return { ok: true, created, app };
 }
 
@@ -871,18 +934,24 @@ async function dispatch(message: BackgroundMessage, sender?: chrome.runtime.Mess
       return state;
     }
     case 'fillie:sign-in':
-      return handleSignIn(message);
+      return accountChange(() => handleSignIn(message));
     case 'fillie:sign-in-oauth':
-      return handleOAuth(message.provider);
+      return accountChange(() => handleOAuth(message.provider));
+    case 'fillie:accounts-switch':
+    case 'fillie:accounts-remove':
+      // Only Fillie's own pages: a website's content script must never change who is signed in.
+      if (!sender?.url?.startsWith(`chrome-extension://${sender.id}/`)) return { ok: false };
+      return accountChange(() => (message.type === 'fillie:accounts-switch' ? switchAccount(message.id) : removeAccount(message.id)));
     case 'fillie:auth-popup':
       // Test/diagnostic entry point: only our own pages (not content scripts) and only trusted hosts.
       if (!sender?.url?.startsWith(`chrome-extension://${sender.id}/`) || !/^(https:\/\/[^/]+\.supabase\.co\/|http:\/\/127\.0\.0\.1[:/])/.test(message.url)) return { ok: false };
       return authFlow.open(message.url).then((url) => ({ ok: true, url }), (e: Error) => ({ ok: false, error: e.message }));
     case 'fillie:auth-callback':
       return handleAuthCallback(message.url, { id: sender?.id, url: sender?.url });
-    case 'fillie:sign-out':
-      await cloud.signOut();
-      return { ok: true };
+    case 'fillie:sign-out': {
+      const active = await storage.read<CloudSession>(SESSION_KEY);
+      return active ? accountChange(() => removeAccount(active.user.id)) : { ok: true };
+    }
     case 'fillie:checkout':
       return handleCheckout(message.currency, message.codes);
     case 'fillie:checkout-quote':
@@ -926,6 +995,12 @@ async function dispatch(message: BackgroundMessage, sender?: chrome.runtime.Mess
       return applications.save(message.app);
     case 'fillie:apps-summary':
       return applications.summary();
+    case 'fillie:apps-resume':
+      return { url: await applications.resumeLink(message.id).catch(() => undefined) };
+    case 'fillie:agent-token-create':
+      return createAgentToken(cloud).then((token) => ({ ok: true, token }), authError);
+    case 'fillie:agent-token-revoke':
+      return revokeAgentTokens(cloud).then(() => ({ ok: true }), authError);
     case 'fillie:apps-delete':
       await applications.remove(message.id);
       return { ok: true };
@@ -933,8 +1008,13 @@ async function dispatch(message: BackgroundMessage, sender?: chrome.runtime.Mess
       return handleAnswerSave(message);
     case 'fillie:answers-get':
       return handleAnswersGet(message);
+    case 'fillie:shortlist':
+      return applications.shortlist();
+    case 'fillie:shortlist-choose':
+      await applications.choose(message.id, message.choice);
+      return { ok: true };
     case 'fillie:apps-track':
-      return handleTrack(message.context, message.resumeId, message.formText);
+      return handleTrack(message.context, message.resumeId, message.formText, message.filled);
     case 'fillie:get-memory':
       return storage.getMemory();
     case 'fillie:save-memory':

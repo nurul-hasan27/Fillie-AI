@@ -2,6 +2,7 @@ import type { AccountStatus } from '../../shared/messages';
 import { formatRelativeTime } from '../../core/text';
 import { escapeHtml, html, type TemplateResult } from '../../ui/dom';
 import { banner, sectionIntro } from '../controls';
+import { agentTokenCard } from './agent-details';
 import { endsLabel, formatMoney, percentLabel, type PublicOffer, type QuoteSet } from '../../core/cloud/money';
 
 /** Account page: plan, sign-in, and cloud backup. */
@@ -19,6 +20,10 @@ export interface AccountState {
   codeNote: string;
   /** False when the checkout function is too old to price codes. */
   codesSupported: boolean;
+  /** A job agent token just created, shown once. */
+  agentToken?: string;
+  /** The sign-in form is open to add another account. */
+  adding?: boolean;
   /** The "Explore offers" window: closed (null), loading, or the admin's public offers. */
   offers: { open: boolean; loading: boolean; error: string; list: PublicOffer[] };
   message?: { tone: 'info' | 'danger'; text: string };
@@ -187,6 +192,34 @@ function signIn(state: AccountState): TemplateResult {
   `;
 }
 
+/** Everyone signed in on this browser. This page is the only place another one can be added. */
+function accountsCard(status: AccountStatus, state: AccountState): TemplateResult {
+  const accounts = status.accounts ?? [];
+  return html`
+    <section class="ff-card" data-card="accounts">
+      <div class="card-pad-lg stack-md">
+        <h2 class="ff-title">Accounts on this browser</h2>
+        <p class="ff-body ff-secondary">Each account keeps its own profile, resumes and applications. Switch here or from the popup.</p>
+        ${accounts.map(
+          (item) => html`
+            <div class="ff-row-between" data-account="${escapeHtml(item.email)}">
+              <span class="ff-body">${escapeHtml(item.email)}${item.active ? ' · active' : ''}</span>
+              ${item.active
+                ? ''
+                : html`<span class="row-wrap">
+                    <button class="ff-btn ff-btn-secondary" type="button" data-action="switch-account" data-id="${escapeHtml(item.id)}">Switch</button>
+                    <button class="ff-btn ff-btn-ghost" type="button" data-action="remove-account" data-id="${escapeHtml(item.id)}">Remove</button>
+                  </span>`}
+            </div>
+          `,
+        )}
+        <div class="row-wrap"><button class="ff-btn ff-btn-secondary" type="button" data-action="add-account">${state.adding ? 'Cancel' : 'Add another account'}</button></div>
+      </div>
+    </section>
+    ${state.adding ? signIn(state) : ''}
+  `;
+}
+
 function signedIn(status: AccountStatus): TemplateResult {
   return html`
     <section class="ff-card">
@@ -250,7 +283,7 @@ export function accountView(state: AccountState): TemplateResult {
       : html`
           ${status.cloudConfigured ? '' : banner({ tone: 'warning', title: 'Cloud is not set up', body: 'This is a development build, so Fillie is unlimited and sign-in is off. Add your Supabase keys in src/core/cloud/config.ts.' })}
           ${planCard(status, state)}
-          ${status.access.signedIn ? html`${signedIn(status)}${feedbackCard(state)}` : status.cloudConfigured ? signIn(state) : ''}
+          ${status.access.signedIn ? html`${accountsCard(status, state)}${signedIn(status)}${agentTokenCard(state.agentToken ?? '')}${feedbackCard(state)}` : status.cloudConfigured ? signIn(state) : ''}
           ${state.offers.open ? offersModal(state) : ''}
         `}
   `;

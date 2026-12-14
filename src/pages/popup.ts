@@ -1,3 +1,4 @@
+import { APPLICATION_STATUSES } from '../core/cloud/types';
 import type { AccountStatus, StatusResponse } from '../shared/messages';
 import { computeHashes } from '../core/cloud/fingerprint';
 import { sendMessage, type ContentPingResponse } from '../shared/messages';
@@ -54,7 +55,7 @@ async function loadFresh(): Promise<PopupData> {
   const [status, summary] = await Promise.all([
     loadStatus(),
     sendMessage<TrackerSummary>({ type: 'fillie:apps-summary' }).catch(
-      () => ({ total: 0, counts: { applied: 0, interview: 0, offer: 0, rejected: 0 }, upcoming: [], localOnly: true }) as TrackerSummary,
+      () => ({ total: 0, counts: Object.fromEntries(APPLICATION_STATUSES.map((s) => [s, 0])), upcoming: [], localOnly: true }) as unknown as TrackerSummary,
     ),
   ]);
   const data = { status, summary, at: Date.now() };
@@ -84,10 +85,11 @@ function render(state: {
 
   const access = status?.access;
   const email = access?.signedIn ? access.email ?? '' : '';
+  const others = status?.accounts ?? [];
   const account = access
     ? email
       ? html`
-          <button class="pop-user" data-action="open-account" type="button" title="${escapeHtml(email)}">
+          <button class="pop-user" data-action="toggle-accounts" type="button" title="${escapeHtml(email)}" aria-haspopup="menu" aria-expanded="false">
             <span class="pop-avatar" aria-hidden="true">${escapeHtml(email.charAt(0).toUpperCase())}</span>
           </button>
         `
@@ -98,6 +100,24 @@ function render(state: {
     ? access.plan === 'paid'
       ? html`<span class="pop-premium" title="You have unlimited access">${CROWN}Premium</span>`
       : html`<button class="pop-getpremium" data-action="open-account" type="button">${CROWN}Get premium</button>`
+    : '';
+
+  const menu = others.length
+    ? html`
+        <div class="pop-accounts" role="menu" aria-label="Accounts" hidden>
+          ${others.map(
+            (item) => html`
+              <button class="pop-account" role="menuitemradio" aria-checked="${String(item.active)}" data-action="switch-account" data-id="${escapeHtml(item.id)}" type="button">
+                <span class="pop-avatar" aria-hidden="true">${escapeHtml(item.email.charAt(0).toUpperCase())}</span>
+                <span class="pop-account-email">${escapeHtml(item.email)}</span>
+                <span class="pop-account-mark" aria-hidden="true">${item.active ? '✓' : ''}</span>
+              </button>
+            `,
+          )}
+          <button class="pop-account pop-account-manage" role="menuitem" data-action="open-account" type="button">Add or manage accounts</button>
+          <p class="pop-account-error" role="alert" hidden></p>
+        </div>
+      `
     : '';
 
   const header = html`
@@ -113,6 +133,7 @@ function render(state: {
         </button>
       </div>
     </header>
+    ${menu}
   `;
 
   if (state.busy) {
@@ -170,11 +191,16 @@ function render(state: {
   const summary = state.summary;
   const counts = summary?.counts ?? { applied: 0, interview: 0, offer: 0, rejected: 0 };
   const pipeline: Array<[keyof typeof counts, string]> = [
-    ['applied', 'Applied'],
+    ['applied', 'Waiting'],
     ['interview', 'Interview'],
     ['offer', 'Offer'],
     ['rejected', 'Rejected'],
   ];
+  // What each chip means, on hover.
+  const meaning: Record<string, string> = { applied: 'sent, no reply yet', interview: 'at interview stage', offer: 'offers', rejected: 'rejected' };
+  // The headline counts what was sent: these two lines account for every row that is not in a chip.
+  const drafts = (summary?.counts.drafted ?? 0) + (summary?.counts.filled ?? 0) + (summary?.counts.needs_human ?? 0);
+  const closed = (summary?.counts.ghosted ?? 0) + (summary?.counts.withdrawn ?? 0);
   const aiLine = `Ready · ${escapeHtml(provider?.label ?? 'AI')}`;
 
   return html`
@@ -186,7 +212,7 @@ function render(state: {
             ${summary
               ? html`<b data-len="${countLength(summary.total)}" title="${String(summary.total)}">${shortCount(summary.total)}</b>`
               : html`<b class="skeleton" aria-hidden="true">00</b>`}
-            <span>${summary?.total === 1 ? 'form filled' : 'forms filled'}</span>
+            <span>${summary?.total === 1 ? 'application sent' : 'applications sent'}</span>
           </div>
           <button class="pop-viewall" data-action="open-database" type="button">
             View all <span data-icon="arrow-right" data-size="14"></span>
@@ -195,12 +221,19 @@ function render(state: {
         <div class="pop-pipeline" role="list">
           ${pipeline.map(
             ([key, label], index) => html`
-              <button class="pop-chip pop-chip-${key}" style="--j:${index}" data-action="open-database" type="button" role="listitem" title="${summary ? `${counts[key]} ${label}` : label}">
+              <button class="pop-chip pop-chip-${key}" style="--j:${index}" data-action="open-database" type="button" role="listitem" title="${summary ? `${counts[key]}: ${meaning[key]}` : meaning[key]}">
                 <b data-len="${summary ? countLength(counts[key]) : '1'}">${summary ? shortCount(counts[key]) : '–'}</b><span>${label}</span>
               </button>
             `,
           )}
         </div>
+        ${drafts
+          ? html`<button class="pop-drafts" data-action="open-database" type="button">
+              <span><b>${String(drafts)}</b> ${drafts === 1 ? 'draft' : 'drafts'} to review, not sent yet</span>
+              <span data-icon="arrow-right" data-size="14"></span>
+            </button>`
+          : ''}
+        ${closed ? html`<p class="pop-local">${String(closed)} closed (no reply or withdrawn)</p>` : ''}
         ${summary?.localOnly && summary.total > 0
           ? html`<p class="pop-local">Saved on this device. <button class="pop-link" data-action="open-account" type="button">Sign in to back up</button></p>`
           : ''}
@@ -317,7 +350,10 @@ async function loadStatus(): Promise<StatusResponse> {
   const status = await sendMessage<StatusResponse>({ type: 'fillie:get-status' });
   try {
     const account = await sendMessage<AccountStatus>({ type: 'fillie:account-status', device: await computeHashes() });
-    if (account.cloudConfigured) status.access = account.access;
+    if (account.cloudConfigured) {
+      status.access = account.access;
+      status.accounts = account.accounts;
+    }
   } catch {
     /* the plan chip is optional */
   }
@@ -418,8 +454,37 @@ async function init(): Promise<void> {
 
 app.addEventListener('click', async (event) => {
   const target = (event.target as HTMLElement).closest<HTMLElement>('[data-action]');
+  const menu = app.querySelector<HTMLElement>('.pop-accounts');
+  if (menu && !target?.closest('.pop-accounts') && target?.dataset.action !== 'toggle-accounts') menu.hidden = true;
   if (!target) return;
   const action = target.dataset.action;
+  if (action === 'toggle-accounts') {
+    if (!menu) return void openApp('#/account');
+    menu.hidden = !menu.hidden;
+    target.setAttribute('aria-expanded', String(!menu.hidden));
+    return;
+  }
+  if (action === 'switch-account') {
+    if (target.getAttribute('aria-checked') === 'true') {
+      if (menu) menu.hidden = true;
+      return;
+    }
+    menu?.querySelectorAll('button').forEach((button) => (button.disabled = true));
+    const result = await sendMessage<{ ok: boolean; error?: string }>({ type: 'fillie:accounts-switch', id: target.dataset.id ?? '' }).catch(() => ({ ok: false, error: 'Could not switch.' }));
+    if (result.ok) {
+      // The cached numbers belong to the previous account.
+      await chrome.storage.local.remove(CACHE_KEY);
+      location.reload();
+      return;
+    }
+    menu?.querySelectorAll('button').forEach((button) => (button.disabled = false));
+    const note = menu?.querySelector<HTMLElement>('.pop-account-error');
+    if (note) {
+      note.textContent = result.error ?? 'Could not switch.';
+      note.hidden = false;
+    }
+    return;
+  }
   if (action === 'open-app') return void openApp();
   if (action === 'open-profile') return void openApp('#/profile/personal');
   if (action === 'open-memory') return void openApp('#/memory');

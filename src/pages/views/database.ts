@@ -1,5 +1,5 @@
-import type { Application, ApplicationStatus } from '../../core/cloud/types';
-import { APPLICATION_STATUSES } from '../../core/cloud/types';
+import type { Application, ApplicationStatus, ShortlistItem } from '../../core/cloud/types';
+import { APPLICATION_STATUSES, UNSENT_STATUSES } from '../../core/cloud/types';
 import { escapeHtml, html, type TemplateResult } from '../../ui/dom';
 import { banner, sectionIntro } from '../controls';
 
@@ -9,10 +9,15 @@ import { banner, sectionIntro } from '../controls';
  */
 
 export const STATUS_LABEL: Record<ApplicationStatus, string> = {
+  drafted: 'Drafted',
+  filled: 'Filled',
+  needs_human: 'Needs you',
   applied: 'Applied',
   interview: 'Interview',
   offer: 'Offer',
   rejected: 'Rejected',
+  ghosted: 'No reply',
+  withdrawn: 'Withdrawn',
 };
 
 /** Pastel tones cycled over note tags so a row is easy to scan. */
@@ -28,6 +33,10 @@ export interface DatabaseState {
   search: string;
   status: ApplicationStatus | 'all';
   error?: string;
+  /** Jobs the job agent found. */
+  picks?: ShortlistItem[];
+  pickSearch?: string;
+  pickShown?: number;
 }
 
 export function formatDate(iso: string): string {
@@ -77,6 +86,48 @@ function prepButton(app: Application): TemplateResult {
   return html`<button class="prep-btn" type="button" data-action="open-prep" data-id="${escapeHtml(app.id)}" data-count="${count}" title="Questions and answers you saved from this form">${HEART}<span>Interview prep</span><b>${count}</b></button>`;
 }
 
+/** Questions and skill choices still waiting for the user. */
+function needs(app: Application): number {
+  const a = app.agent;
+  if (!a || !['drafted', 'filled', 'needs_human'].includes(app.status)) return 0;
+  return Object.values(a.answers ?? {}).filter((v) => /^TODO/.test(String(v))).length + (a.details?.pendingSkills ?? []).length;
+}
+
+/** How many found jobs are drawn at a time. */
+export const PICKS_PAGE = 10;
+
+/** Jobs the agent found. The user opens each, fills it with Fillie, and marks it. */
+function picks(state: DatabaseState): TemplateResult | string {
+  const applied = new Set(state.rows.map((r) => r.url).filter(Boolean));
+  const open = (state.picks ?? []).filter((i) => !applied.has(i.url));
+  if (!open.length) return '';
+  const query = (state.pickSearch ?? '').trim().toLowerCase();
+  const found = query ? open.filter((i) => `${i.title} ${i.company} ${i.location}`.toLowerCase().includes(query)) : open;
+  const shown = found.slice(0, state.pickShown ?? PICKS_PAGE);
+  return html`
+    <section class="picks" aria-label="Jobs found">
+      <h3>Jobs found <span class="ff-meta">${open.length} to look at, best first</span></h3>
+      <input class="ff-input" id="pick-search" type="search" placeholder="Search role, company or city…" value="${escapeHtml(state.pickSearch ?? '')}" aria-label="Search found jobs" />
+      ${shown.map(
+        (item) => html`
+          <article class="pick">
+            <div class="pick-main">
+              <a href="${escapeHtml(item.url)}" target="_blank" rel="noreferrer"><b>${escapeHtml(item.title)}</b></a>
+              <span>${escapeHtml(item.company)}${item.location ? escapeHtml(` · ${item.location}`) : ''}</span>
+              <span class="ff-meta">${item.score} · ${escapeHtml(item.why)}</span>
+            </div>
+            <div class="pick-actions">
+              <button class="ff-btn ff-btn-sm ff-btn-secondary" type="button" data-action="pick-applied" data-id="${escapeHtml(item.id)}">I applied</button>
+              <button class="ff-btn ff-btn-ghost ff-btn-sm" type="button" data-action="pick" data-id="${escapeHtml(item.id)}" data-value="skip">Not for me</button>
+            </div>
+          </article>
+        `,
+      )}
+      ${found.length > shown.length ? html`<button class="ff-btn ff-btn-secondary" type="button" data-action="pick-more">Show more (${found.length - shown.length} left)</button>` : ''}
+    </section>
+  `;
+}
+
 function row(app: Application): TemplateResult {
   return html`
     <article class="app-row" data-app-id="${escapeHtml(app.id)}" data-status="${app.status}">
@@ -94,11 +145,12 @@ function row(app: Application): TemplateResult {
         ${ctcTag(app)}
       </div>
       <div class="app-meta">
-        <span class="ff-meta">Applied ${escapeHtml(formatDate(app.appliedAt))}</span>
+        <span class="ff-meta">${UNSENT_STATUSES.includes(app.status) ? 'Prepared' : 'Applied'} ${escapeHtml(formatDate(app.appliedAt))}</span>
         ${stars(app)}
       </div>
       <div class="app-notes">
         ${prepButton(app)}
+        <button class="details-btn" type="button" data-action="open-details" data-id="${escapeHtml(app.id)}">${needs(app) ? `Details · ${needs(app)} to answer` : `Details${app.agent?.fitScore != null ? ` · fit ${app.agent.fitScore}` : ''}`}</button>
         ${app.notes.map((note, i) => html`<span class="tag tag-note tag-${NOTE_TONES[i % NOTE_TONES.length]}">${escapeHtml(note)}</span>`)}
       </div>
       <div class="app-actions">
@@ -124,6 +176,7 @@ export function databaseView(state: DatabaseState): TemplateResult {
         })
       : ''}
     ${state.error ? banner({ tone: 'danger', title: 'Could not load', body: state.error }) : ''}
+    ${picks(state)}
     <div class="db-toolbar">
       <div class="status-chips" role="group" aria-label="Filter by status">
         ${chips.map(

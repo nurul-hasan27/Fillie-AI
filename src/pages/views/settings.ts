@@ -410,7 +410,7 @@ export function privacyView(settings: AISettings, reminders = true): TemplateRes
         <ul class="ff-list">
           ${[
             'When you are signed in: a backup of your profile, resumes, saved answers and settings, so they follow you to another computer.',
-            'When you are signed in: your applications (company, role, page address, status, notes and the answers you hearted).',
+            'When you are signed in: your applications (company, role, page address, status, notes, the answers you hearted, the job description, the answers Fillie filled and your resume text).',
             'For the 3 free fillings a week: a random install number and a scrambled device signature, plus how many answers were filled and edited.',
           ].map(
             (item) => html`

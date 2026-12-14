@@ -785,6 +785,14 @@ function wholeFormText(): string {
   return `${extractReadableText()}\n\nFORM QUESTIONS:\n${questions.join('\n')}`.slice(0, 14_000);
 }
 
+/** Label and value of everything Fillie wrote, for the application's record. Secrets never leave the page. */
+function filledAnswers(): Array<{ label: string; value: string }> {
+  return state.plans
+    .filter((plan) => plan.fillResult?.filled && plan.answer !== null && plan.answer !== undefined && !/password|passcode|otp|one.time|card number|cvv|aadhaar|\bpan\b|passport|bank|ssn|gender|\bsex|race|ethnic|disab|veteran|religio|caste|orientation|pronoun|date of birth|\bdob\b/i.test(plan.field.label))
+    .slice(0, 80)
+    .map((plan) => ({ label: plan.field.label.slice(0, 300), value: (Array.isArray(plan.answer) ? plan.answer.join(', ') : typeof plan.answer === 'object' ? JSON.stringify(plan.answer) : String(plan.answer)).slice(0, 2000) }));
+}
+
 /**
  * Adds this application to the tracker, once per page. Called as soon as Fillie has filled
  * the form (and again on submit, which is then a no-op), so a form you fill always shows up.
@@ -793,7 +801,7 @@ async function trackApplication(): Promise<void> {
   if (tracked || !state.plans.some((plan) => plan.fillResult?.filled)) return;
   tracked = true;
   try {
-    await sendMessage({ type: 'fillie:apps-track', context: state.context, resumeId: state.resumeId, formText: wholeFormText() });
+    await sendMessage({ type: 'fillie:apps-track', context: state.context, resumeId: state.resumeId, formText: wholeFormText(), filled: filledAnswers() });
   } catch {
     tracked = false; // allow another try (e.g. from the button)
   }
