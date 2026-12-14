@@ -86,7 +86,7 @@ Sign-in is optional. 3 fills a week are free.
 Google requires the privacy policy to say this (add it to https://www.fillie.app/privacy, in the `fillie-website` repo):
 
 ```
-Chrome extension: Fillie reads the form on a page only when you run it. It stores the page address, company, role and the answers you save with each application. The use of information received by Fillie complies with the Chrome Web Store User Data Policy, including the Limited Use requirements. We do not sell this data, use it for advertising, or use it to judge creditworthiness.
+Chrome extension: Fillie reads the form on a page only when you run it. It stores, with each application, the page address, company, role, job description, the answers it filled and the resume text used. Passwords, payment, identity-number and demographic fields are not stored. The use of information received by Fillie complies with the Chrome Web Store User Data Policy, including the Limited Use requirements. We do not sell this data, use it for advertising, or use it to judge creditworthiness.
 ```
 
 ## Distribution tab

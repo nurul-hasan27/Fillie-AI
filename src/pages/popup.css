@@ -269,3 +269,19 @@ html { background: #f8f3ea; overflow: hidden; }
   .rise, .pop-scanning .pop-orb, .skeleton, .pop-getpremium { animation: none !important; }
   * { transition-duration: 0.01ms !important; }
 }
+
+/* Account switcher */
+.pop-accounts { position: absolute; z-index: 20; top: 52px; right: 12px; width: 280px; padding: 6px; border-radius: 16px; background: var(--pop-card); border: 1px solid var(--pop-hair-strong); box-shadow: var(--clay-up); }
+.pop-accounts[hidden] { display: none; }
+.pop-account { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px; border: 0; border-radius: 10px; background: transparent; color: var(--pop-ink); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
+.pop-account:hover:not(:disabled), .pop-account:focus-visible { background: var(--pop-card-2); }
+.pop-account:disabled { opacity: 0.55; cursor: progress; }
+.pop-account-email { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pop-account-mark { color: var(--pop-green-ink); font-weight: 700; width: 12px; }
+.pop-account-manage { justify-content: center; color: var(--pop-blue); border-top: 1px solid var(--pop-hair); border-radius: 0 0 10px 10px; margin-top: 4px; }
+.pop-account-error { margin: 4px 8px; font-size: 11px; color: var(--pop-coral-ink); }
+.popup-body:has(.pop-accounts:not([hidden])) { min-height: 320px; }
+
+/* Prepared by the agent, waiting for the user */
+.pop-drafts { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; margin-top: 9px; padding: 9px 12px; border: 1px dashed var(--pop-hair-strong); border-radius: 12px; background: var(--pop-card); color: var(--pop-ink); font: inherit; font-size: 12px; cursor: pointer; }
+.pop-drafts:hover, .pop-drafts:focus-visible { background: var(--pop-card-2); }

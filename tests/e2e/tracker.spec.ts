@@ -283,6 +283,24 @@ test.describe('a form you fill is tracked straight away', () => {
     expect(summary.upcoming).toHaveLength(1);
   });
 
+  test('a draft is listed for review and is not counted as sent', async ({ fillie }) => {
+    await fillie.sendToWorker({
+      type: 'fillie:apps-save',
+      app: {
+        id: 'd1', company: 'Initech', role: 'Intern', status: 'drafted', interviewAt: null, offerLpa: null, offeredCtc: '', appliedAt: '2026-12-14',
+        notes: [], rating: null, ratingSource: null, url: '', host: '', resumeName: '', updatedAt: 1,
+      },
+    });
+    const popup = await fillie.context.newPage();
+    await popup.goto(`chrome-extension://${fillie.extensionId}/pages/popup.html`);
+    await expect(popup.locator('.pop-drafts')).toContainText('1 draft to review, not sent yet', { timeout: 20_000 });
+    await expect(popup.locator('.pop-total')).toContainText('0');
+    if (process.env.SHOTS) {
+      await popup.setViewportSize({ width: 380, height: 600 });
+      await popup.screenshot({ path: `${process.env.SHOTS}/fillie-popup-counts.png` });
+    }
+  });
+
   test('the popup leads with the total, the interviews and a quiet footer', async ({ fillie }) => {
     await fillie.sendToWorker({
       type: 'fillie:apps-save',
@@ -294,7 +312,7 @@ test.describe('a form you fill is tracked straight away', () => {
     const popup = await fillie.context.newPage();
     await popup.goto(`chrome-extension://${fillie.extensionId}/pages/popup.html`);
     await expect(popup.locator('.pop-total')).toContainText('1', { timeout: 20_000 });
-    await expect(popup.locator('.pop-total')).toContainText('form filled');
+    await expect(popup.locator('.pop-total')).toContainText('application sent');
     await expect(popup.locator('.pop-chip-interview b')).toHaveText('1');
     await expect(popup.locator('.pop-interview').first()).toContainText('Initech');
     // The AI status and the shortcut are now small, at the bottom.

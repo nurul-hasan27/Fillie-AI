@@ -400,7 +400,7 @@ describe('tracker summary for the popup', () => {
 
     const summary = await store.summary(now);
     expect(summary.total).toBe(6);
-    expect(summary.counts).toEqual({ applied: 1, interview: 3, offer: 1, rejected: 1 });
+    expect(summary.counts).toMatchObject({ applied: 1, interview: 3, offer: 1, rejected: 1 });
     expect(summary.upcoming.map((u) => u.company)).toEqual(['Soon', 'Later']);
     expect(summary.localOnly).toBe(true);
   });

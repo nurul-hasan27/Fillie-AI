@@ -6,6 +6,9 @@ import path from 'node:path';
  * context so real MV3 behaviour (service worker, storage, content scripts) is
  * exercised rather than mocked.
  */
+// The account tests fake the cloud, whose calls are made by the service worker.
+process.env.PW_EXPERIMENTAL_SERVICE_WORKER_NETWORK_EVENTS ??= '1';
+
 export default defineConfig({
   testDir: './tests/e2e',
   outputDir: './test-results',

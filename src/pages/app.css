@@ -1375,3 +1375,37 @@
 .prep-beat svg { width: 30px; height: 30px; }
 @keyframes prep-beat { 0%, 100% { transform: scale(1); } 40% { transform: scale(1.12); } }
 @media (prefers-reduced-motion: reduce) { .prep-beat, .prep-btn, .prep-a-wrap, .prep-chevron { animation: none !important; transition: none !important; } }
+
+/* ---- job agent ---- */
+.tag-drafted, .tag-filled { background: var(--tag-sand-bg); color: var(--tag-sand-fg); }
+.tag-needs_human { background: var(--tag-marigold-bg); color: var(--tag-marigold-fg); }
+.tag-ghosted, .tag-withdrawn { background: var(--tag-sand-bg); color: var(--tag-sand-fg); }
+.app-row .tag-drafted:hover, .app-row .tag-filled:hover, .app-row .tag-needs_human:hover,
+.app-row .tag-ghosted:hover, .app-row .tag-withdrawn:hover { transform: translateY(-1px); }
+.details-btn { border: 1px solid var(--ff-border-strong); background: var(--ff-surface); color: var(--ff-text); border-radius: var(--ff-radius-pill); padding: 3px 12px; font: 600 var(--ff-text-sm) var(--ff-font-sans); cursor: pointer; }
+.details-modal { width: min(680px, 100%); position: relative; }
+.details-facts { display: grid; gap: 6px; margin: 0; }
+.details-facts div { display: flex; gap: 12px; align-items: center; }
+.details-facts dt { width: 110px; color: var(--ff-text-secondary); }
+.details-facts dd { margin: 0; overflow-wrap: anywhere; }
+.details-text { white-space: pre-wrap; overflow-wrap: anywhere; font: var(--ff-text-sm)/1.55 var(--ff-font-sans); background: var(--ff-surface); border: 1px solid var(--ff-border); border-radius: 12px; padding: 12px; margin: 0; flex: none; max-height: 34vh; overflow-y: auto; }
+.details-qa p { margin: 2px 0 0; white-space: pre-wrap; }
+.agent-token { display: block; overflow-wrap: anywhere; background: var(--ff-surface); border: 1px solid var(--ff-border); border-radius: 8px; padding: 10px; user-select: all; }
+
+/* The full record of an application */
+.details-block { border-top: 1px solid var(--ff-border); padding-top: 10px; }
+.details-block summary { cursor: pointer; font-weight: 600; margin-bottom: 8px; }
+.details-block > :not(summary) { margin-bottom: 8px; }
+.details-block ul { margin: 0; padding-left: 18px; }
+.details-qa { display: grid; gap: 4px; }
+.details-note { margin: 0; padding: 8px 12px; border-radius: 10px; border: 1px dashed var(--ff-border-strong); font-size: var(--ff-text-sm); }
+.details-mail p { margin: 2px 0; }
+.details-modal .details-block { flex: none; }
+/* The job agent's picks */
+.picks { display: grid; gap: 8px; margin-bottom: 16px; }
+.picks > .ff-btn { justify-self: center; }
+.picks h3 { margin: 0; display: flex; gap: 10px; align-items: baseline; }
+.pick { display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; align-items: center; padding: 10px 14px; border: 1px solid var(--ff-border); border-radius: 14px; background: var(--ff-surface); }
+.pick[data-choice='want'] { border-color: var(--ff-border-strong); }
+.pick-main { display: grid; gap: 2px; min-width: 0; flex: 1 1 320px; overflow-wrap: anywhere; }
+.pick-actions { display: flex; gap: 6px; }

@@ -2,8 +2,8 @@ import type { Storage } from '../storage';
 import { normalizeText, stableHash } from '../text';
 import { CloudClient } from './client';
 import { CLOUD } from './config';
-import type { Application, ApplicationStatus } from './types';
-import { APPLICATION_STATUSES } from './types';
+import type { Application, ApplicationDetails, ApplicationStatus, ShortlistItem } from './types';
+import { APPLICATION_STATUSES, UNSENT_STATUSES } from './types';
 import { normalizeSavedAnswers, withSavedAnswer, withoutSavedAnswer, type SavedAnswer } from './saved-answers';
 
 const LOCAL_KEY = 'fillie:applications';
@@ -30,6 +30,16 @@ interface Row {
   offered_ctc: string;
   saved_answers?: SavedAnswer[];
   updated_at: number;
+  source?: string;
+  jd_snapshot?: string;
+  cover_letter?: string;
+  answers?: Record<string, string>;
+  fit_score?: number | null;
+  recruiter_email?: string;
+  follow_up_at?: string | null;
+  resume_path?: string;
+  external_id?: string | null;
+  details?: ApplicationDetails;
 }
 
 export interface ApplicationQuery {
@@ -142,6 +152,19 @@ const fromRow = (row: Row): Application => ({
   resumeName: row.resume_name ?? '',
   offeredCtc: row.offered_ctc ?? '',
   savedAnswers: normalizeSavedAnswers(row.saved_answers),
+  ...((row.source || row.external_id) && {
+    agent: {
+      source: row.source ?? '',
+      jdSnapshot: row.jd_snapshot ?? '',
+      coverLetter: row.cover_letter ?? '',
+      answers: row.answers ?? {},
+      fitScore: row.fit_score ?? null,
+      recruiterEmail: row.recruiter_email ?? '',
+      followUpAt: row.follow_up_at ?? null,
+      resumePath: row.resume_path ?? '',
+      details: row.details ?? {},
+    },
+  }),
   updatedAt: Number(row.updated_at),
 });
 
@@ -176,7 +199,13 @@ export class ApplicationStore {
   ): Promise<{ app: Application; created: boolean }> {
     // The same page, or the same company and role, is the same application however often it is filled.
     const known = (await this.findByUrl(draft.url)) ?? (await this.findByKey(applicationKey(draft.company, draft.role, draft.resumeName)));
-    if (known) return { app: known, created: false };
+    if (known) {
+      // The agent prepared this one and the form is now being filled by hand: it counts as applied.
+      if (!draft.status && UNSENT_STATUSES.includes(known.status)) {
+        return { app: await this.save({ ...known, status: 'applied', appliedAt: new Date().toISOString().slice(0, 10) }), created: false };
+      }
+      return { app: known, created: false };
+    }
 
     const merged = { ...draft, ...(enrich ? await enrich() : {}) } as Partial<Application> & { company: string; role: string };
     // Reading the whole form may have named the company or role differently; check again before adding a copy.
@@ -278,6 +307,45 @@ export class ApplicationStore {
     if (local.some((row) => row.id === id)) await this.writeLocal(local.filter((row) => row.id !== id));
   }
 
+  /** What a form filled by hand in this browser contained. Never touches rows the job agent owns. */
+  async capture(id: string, record: { jdSnapshot: string; answers: Record<string, string>; details: ApplicationDetails }): Promise<void> {
+    if (!(await this.client.getSession())) return;
+    await this.client
+      .json(`/rest/v1/applications?id=eq.${encodeURIComponent(id)}&external_id=is.null`, {
+        method: 'PATCH',
+        headers: { Prefer: 'return=minimal' },
+        body: JSON.stringify({ source: 'browser', jd_snapshot: record.jdSnapshot.slice(0, 60_000), answers: record.answers, details: record.details }),
+      })
+      .catch(() => undefined);
+  }
+
+  /** The job agent's picks that are still open to a decision. */
+  async shortlist(): Promise<ShortlistItem[]> {
+    if (!(await this.client.getSession())) return [];
+    const rows = await this.client
+      .json<Array<{ external_id: string; choice: ShortlistItem['choice']; data: Partial<ShortlistItem> }>>('/rest/v1/shortlist?select=external_id,choice,data&choice=neq.skip&limit=500')
+      .catch(() => []);
+    return rows
+      .map((row) => ({ company: '', title: '', location: '', url: '', why: '', score: 0, mode: 'package' as const, ...row.data, id: row.external_id, choice: row.choice }))
+      .sort((a, b) => b.score - a.score);
+  }
+
+  async choose(id: string, choice: ShortlistItem['choice']): Promise<void> {
+    await this.client.json(`/rest/v1/shortlist?external_id=eq.${encodeURIComponent(id)}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ choice }) });
+  }
+
+  /** A short-lived link to the resume that was sent with an application. */
+  async resumeLink(id: string): Promise<string | undefined> {
+    const path = (await this.getById(id))?.agent?.resumePath;
+    if (!path) return undefined;
+    const encoded = path.split('/').map(encodeURIComponent).join('/');
+    const { signedURL } = await this.client.json<{ signedURL: string }>(`/storage/v1/object/sign/agent-resumes/${encoded}`, {
+      method: 'POST',
+      body: JSON.stringify({ expiresIn: 120 }),
+    });
+    return `${CLOUD.supabaseUrl}/storage/v1${signedURL}`;
+  }
+
   async remove(id: string): Promise<void> {
     await this.removeLocal(id);
     if (!(await this.client.getSession())) return;
@@ -324,7 +392,7 @@ export class ApplicationStore {
     }
     for (const row of await this.readLocal()) byId.set(row.id, row);
 
-    const counts: Record<ApplicationStatus, number> = { applied: 0, interview: 0, offer: 0, rejected: 0 };
+    const counts = Object.fromEntries(APPLICATION_STATUSES.map((s) => [s, 0])) as Record<ApplicationStatus, number>;
     const upcoming: TrackerSummary['upcoming'] = [];
     for (const row of byId.values()) {
       if (row.status in counts) counts[row.status] += 1;
@@ -336,7 +404,9 @@ export class ApplicationStore {
       }
     }
     upcoming.sort((a, b) => new Date(a.interviewAt).getTime() - new Date(b.interviewAt).getTime());
-    return { total: byId.size, counts, upcoming: upcoming.slice(0, 30), localOnly };
+    // Rows the agent has only prepared are not forms filled yet.
+    const total = byId.size - counts.drafted - counts.filled - counts.needs_human;
+    return { total, counts, upcoming: upcoming.slice(0, 30), localOnly };
   }
 
   async list(query: ApplicationQuery = {}): Promise<ApplicationPage> {

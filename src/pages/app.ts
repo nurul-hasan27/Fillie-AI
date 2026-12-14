@@ -29,7 +29,8 @@ import {
 } from './views/profile';
 import { memoryEditor, memoryView } from './views/memory';
 import { resumeView } from './views/resume';
-import { applicationEditor, databaseView, prepModal, type DatabaseState } from './views/database';
+import { PICKS_PAGE, applicationEditor, databaseView, prepModal, type DatabaseState } from './views/database';
+import { detailsModal } from './views/agent-details';
 import { accountView, type AccountState } from './views/account';
 import { celebrate } from '../ui/confetti';
 import { startTour, type TourHandle } from '../ui/tour';
@@ -38,7 +39,7 @@ import { SECTION_TIPS, tipKeyFor, welcomeSteps } from './tour-steps';
 import { rejectionNote, type PublicOffer, type QuoteSet } from '../core/cloud/money';
 import { computeHashes } from '../core/cloud/fingerprint';
 import { newApplication } from '../core/cloud/applications';
-import type { Application, ApplicationStatus, OAuthProvider } from '../core/cloud/types';
+import type { Application, ApplicationStatus, OAuthProvider, ShortlistItem } from '../core/cloud/types';
 import type { AccountStatus } from '../shared/messages';
 import type { ApplicationPage } from '../core/cloud/applications';
 import {
@@ -78,6 +79,8 @@ interface AppState {
   editingApp?: { app: Application; isNew: boolean };
   /** The "Interview prep" window: which application, and which question is open. */
   prep?: { appId: string; open: string | null };
+  /** The row whose job agent details are open. */
+  detailsId?: string;
   account: AccountState;
   memoryQuery: string;
   theme: 'light' | 'dark' | 'system';
@@ -353,7 +356,8 @@ function body(): TemplateResult {
 
   if (state.route.kind === 'database') {
     const prepApp = state.prep ? state.db.rows.find((row) => row.id === state.prep!.appId) : undefined;
-    return html`${databaseView(state.db)}${state.editingApp ? applicationEditor(state.editingApp.app, state.editingApp.isNew) : ''}${prepApp ? prepModal(prepApp, state.prep!.open) : ''}`;
+    const detailsApp = state.detailsId ? state.db.rows.find((row) => row.id === state.detailsId) : undefined;
+    return html`${databaseView(state.db)}${state.editingApp ? applicationEditor(state.editingApp.app, state.editingApp.isNew) : ''}${prepApp ? prepModal(prepApp, state.prep!.open) : ''}${detailsApp ? detailsModal(detailsApp) : ''}`;
   }
   if (state.route.kind === 'account') return accountView(state.account);
   if (state.route.kind === 'resume') return resumeView(state.resumes, state.activeResumeId);
@@ -684,6 +688,15 @@ app.addEventListener('input', (event) => {
   }
 
   if (!(target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)) return;
+  if (target.id === 'pick-search') {
+    state.db.pickSearch = (target as HTMLInputElement).value;
+    state.db.pickShown = PICKS_PAGE;
+    render();
+    const next = app.querySelector<HTMLInputElement>('#pick-search');
+    next?.focus();
+    next?.setSelectionRange(next.value.length, next.value.length);
+    return;
+  }
   if (target.id === 'db-search') {
     state.db.search = (target as HTMLInputElement).value;
     if (dbSearchTimer) clearTimeout(dbSearchTimer);
@@ -1038,6 +1051,39 @@ app.addEventListener('click', async (event) => {
       await resetTour();
       beginWelcomeTour();
       return;
+    case 'open-details':
+      state.detailsId = target.getAttribute('data-id') ?? undefined;
+      render();
+      return;
+    case 'close-details':
+      if (target.classList.contains('modal-backdrop') && rawTarget.closest('.details-modal')) return;
+      state.detailsId = undefined;
+      render();
+      return;
+    case 'open-resume': {
+      const { url } = await sendMessage<{ url?: string }>({ type: 'fillie:apps-resume', id: target.getAttribute('data-id') ?? '' });
+      if (url) window.open(url, '_blank', 'noreferrer');
+      else toast('Could not open the resume', 'danger');
+      return;
+    }
+    case 'create-agent-token': {
+      const result = await sendMessage<{ ok: boolean; token?: string; error?: string }>({ type: 'fillie:agent-token-create' });
+      if (!result.ok) return toast(result.error ?? 'Could not create the token', 'danger');
+      state.account.agentToken = result.token;
+      render();
+      return;
+    }
+    case 'revoke-agent-tokens': {
+      if (!confirm('Revoke every job agent token? The agent stops syncing until you create a new one.')) return;
+      const result = await sendMessage<{ ok: boolean; error?: string }>({ type: 'fillie:agent-token-revoke' });
+      state.account.agentToken = undefined;
+      toast(result.ok ? 'Tokens revoked' : (result.error ?? 'Could not revoke'), result.ok ? 'default' : 'danger');
+      render();
+      return;
+    }
+    case 'copy-agent-token':
+      await navigator.clipboard.writeText(state.account.agentToken ?? '').then(() => toast('Token copied'), () => toast('Could not copy', 'danger'));
+      return;
     case 'open-prep':
       state.prep = { appId: target.getAttribute('data-id') ?? '', open: null };
       render();
@@ -1154,6 +1200,35 @@ app.addEventListener('click', async (event) => {
       state.db.status = (target.getAttribute('data-status') as ApplicationStatus | 'all') ?? 'all';
       void loadApps(true);
       return;
+    case 'pick': {
+      const id = target.getAttribute('data-id') ?? '';
+      const choice = (target.getAttribute('data-value') ?? '') as ShortlistItem['choice'];
+      const result = await sendMessage<{ ok: boolean }>({ type: 'fillie:shortlist-choose', id, choice }).catch(() => ({ ok: false }));
+      if (!result.ok) return toast('Could not save', 'danger');
+      state.db.picks = (state.db.picks ?? []).flatMap((item) => (item.id !== id ? [item] : choice === 'skip' ? [] : [{ ...item, choice }]));
+      render();
+      return;
+    }
+    case 'pick-more':
+      state.db.pickShown = (state.db.pickShown ?? PICKS_PAGE) + PICKS_PAGE * 2;
+      render();
+      return;
+    case 'pick-applied': {
+      const item = (state.db.picks ?? []).find((entry) => entry.id === target.getAttribute('data-id'));
+      if (!item) return;
+      dbMutations += 1;
+      const saved = await sendMessage<Application>({
+        type: 'fillie:apps-save',
+        app: { ...newApplication({ company: item.company, role: item.title }), url: item.url, status: 'applied' },
+      }).catch(() => undefined);
+      if (!saved?.id) return toast('Could not save', 'danger');
+      // Hidden for good, so tomorrow's search does not list it again.
+      await sendMessage({ type: 'fillie:shortlist-choose', id: item.id, choice: 'skip' }).catch(() => undefined);
+      state.db.rows = [saved, ...state.db.rows.filter((row) => row.id !== saved.id)];
+      state.db.picks = (state.db.picks ?? []).filter((entry) => entry.id !== item.id);
+      render();
+      return;
+    }
     case 'load-more':
       void loadApps(false);
       return;
@@ -1164,6 +1239,21 @@ app.addEventListener('click', async (event) => {
     case 'oauth':
       await runAuth('oauth', () => sendMessage({ type: 'fillie:sign-in-oauth', provider: target.getAttribute('data-provider') as OAuthProvider }));
       return;
+    case 'add-account':
+      state.account.adding = !state.account.adding;
+      state.account.mode = 'signin';
+      render();
+      return;
+    case 'switch-account':
+    case 'remove-account': {
+      const id = target.getAttribute('data-id') ?? '';
+      const result = await sendMessage<{ ok: boolean; error?: string }>({ type: action === 'switch-account' ? 'fillie:accounts-switch' : 'fillie:accounts-remove', id });
+      // A successful change reloads the page through the sign-in note.
+      if (result.ok && action === 'switch-account') return;
+      if (!result.ok) state.account.message = { tone: 'danger', text: result.error ?? 'Could not switch.' };
+      await loadAccount();
+      return;
+    }
     case 'sign-out':
       await sendMessage({ type: 'fillie:sign-out' });
       state.account.status = null;
@@ -1757,12 +1847,21 @@ async function loadApps(reset: boolean): Promise<void> {
   db.error = undefined;
   const ticket = (dbRequest += 1);
   const mutationsAtStart = dbMutations;
-  if (reset) {
+  // The open dialog reads from the list, so keep it until the new one arrives.
+  if (reset && !state.detailsId) {
     db.rows = [];
     db.loaded = false;
   }
-  // Never redraw under an open Add/Edit dialog: it would wipe what is being typed.
-  if (!state.editingApp) render();
+  // Never redraw under an open dialog: it would wipe what is being typed.
+  if (!state.editingApp && !state.detailsId) render();
+  if (reset) {
+    void sendMessage<ShortlistItem[]>({ type: 'fillie:shortlist' })
+      .then((items) => {
+        db.picks = Array.isArray(items) ? items : [];
+        if (!state.editingApp && !state.detailsId && state.route.kind === 'database') render();
+      })
+      .catch(() => undefined);
+  }
   try {
     const page = await sendMessage<ApplicationPage>({
       type: 'fillie:apps-list',
@@ -1783,7 +1882,7 @@ async function loadApps(reset: boolean): Promise<void> {
     if (ticket === dbRequest && db.loading) {
       db.loading = false;
       db.loaded = true;
-      if (!state.editingApp) render();
+      if (!state.editingApp && !state.detailsId) render();
     }
   }
 }
